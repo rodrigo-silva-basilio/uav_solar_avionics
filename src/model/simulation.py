@@ -48,3 +48,30 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
         "min_soc": min_soc,
         "floor_hit": floor_hit,
     }
+    
+def simulate_day(generation_fn: GenerationFn | None = None) -> dict:
+    if generation_fn is None:
+        generation_fn = clear_sky_power
+
+    day = _run_day(generation_fn, params.INITIAL_SOC)
+    summary = {
+        "generated_wh": day["generated_wh"],
+        "consumed_wh": day["consumed_wh"],
+        "balance_wh": day["generated_wh"] - day["consumed_wh"],
+        "initial_soc": params.INITIAL_SOC,
+        "final_soc": day["final_soc"],
+        "min_soc": day["min_soc"],
+        "floor_hit": day["floor_hit"],
+        "persistent": (
+            not day["floor_hit"]
+            and day["generated_wh"] - day["consumed_wh"] >= 0
+            and day["final_soc"] >= params.INITIAL_SOC - 1e-9
+        ),
+    }
+    return {
+        "times": day["times"],
+        "pv_power": day["pv_power"],
+        "load_power": day["load_power"],
+        "soc": day["soc"],
+        "summary": summary,
+    }  
