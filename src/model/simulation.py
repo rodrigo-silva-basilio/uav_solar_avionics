@@ -103,6 +103,7 @@ def simulate_persistence(
     # Continuous timeline across all days, for the multi-day SoC plot.
     days_axis: list[float] = []
     soc_timeline: list[float] = []
+    pv_timeline: list[float] = []
 
     for day_idx, generation_fn in enumerate(profiles):
         day = _run_day(generation_fn, soc)
@@ -121,12 +122,13 @@ def simulate_persistence(
         # Offset each day's hour-of-day into a running day-fraction axis; drop
         # the duplicated midnight sample (t=24) except on the final day.
         last = day_idx == len(profiles) - 1
-        pts = zip(day["times"], day["soc"])
-        for t, s in pts:
+        pts = zip(day["times"], day["soc"], day["pv_power"])
+        for t, soc_t, pv_t in pts:
             if t >= params.DAY_HOURS and not last:
                 continue
             days_axis.append(day_idx + t / params.DAY_HOURS)
-            soc_timeline.append(s)
+            soc_timeline.append(soc_t)
+            pv_timeline.append(pv_t)
 
     first_day_end = per_day[0]["final_soc"] if per_day else initial_soc
     min_margin = (
@@ -145,6 +147,7 @@ def simulate_persistence(
         "per_day": per_day,
         "days_axis": days_axis,
         "soc_timeline": soc_timeline,
+        "pv_timeline": pv_timeline,
         "persistent": not floor_hit and soc >= first_day_end - 1e-2,
     }
 
