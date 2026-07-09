@@ -55,3 +55,11 @@ PVGIS_CACHE_DIR: str = "data"
 # generation has already declined from the June peak.
 SIM_START_DAY: int = 258   # ~15 Sep (zero-based day-of-year index)
 SIM_N_DAYS: int = 7
+
+# --- OCV(SoC) curve, NCR18650b, ~0.2C rested approximation ---
+# Points read off the 0.2C discharge curve (Panasonic NCR18650b datasheet).
+# APPROXIMATE (verify against the graph). Used over the [MIN_SOC, MAX_SOC] band.
+# R_int ignored: this is OCV(SoC), not terminal voltage under load.
+BATTERY_SERIES = 6  # 6S
+OCV_SOC_POINTS = (0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00)
+OCV_CELL_V     = (2.50, 3.20, 3.42, 3.53, 3.62, 3.70, 3.79, 3.87, 3.95, 4.05, 4.18)
