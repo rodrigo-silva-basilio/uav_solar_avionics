@@ -20,6 +20,8 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
     generated_wh = consumed_wh = 0.0
     min_soc = soc
     floor_hit = False
+    floor_steps = 0          # steps where the floor clamp engaged (duration)
+    unmet_wh = 0.0           # load energy unsupplied while pinned at the floor
 
     for i in range(n_steps + 1):
         t = i * step
@@ -36,6 +38,11 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
             consumed_wh += p_load * step
             soc, hit = battery_step(soc, p_pv - p_load, step)
             floor_hit = floor_hit or hit
+            if hit:
+                # While clamped the battery cannot deliver the deficit power;
+                # that unmet load is the physical energy shortfall of the run.
+                floor_steps += 1
+                unmet_wh += max(0.0, p_load - p_pv) * step
             min_soc = min(min_soc, soc)
 
     return {
@@ -48,6 +55,8 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
         "final_soc": soc,
         "min_soc": min_soc,
         "floor_hit": floor_hit,
+        "hours_at_floor": floor_steps * step,
+        "unmet_wh": unmet_wh,
     }
 
 
@@ -63,6 +72,8 @@ def simulate_day(generation_fn: GenerationFn | None = None) -> dict:
         "initial_soc": params.INITIAL_SOC,
         "final_soc": day["final_soc"],
         "min_soc": day["min_soc"],
+        "hours_at_floor": day["hours_at_floor"],
+        "unmet_wh": day["unmet_wh"],
         "floor_hit": day["floor_hit"],
         "persistent": (
             not day["floor_hit"]
@@ -89,7 +100,11 @@ def simulate_persistence(
     per_day: list[dict] = []
     floor_hit = False
 
-    for generation_fn in profiles:
+    # Continuous timeline across all days, for the multi-day SoC plot.
+    days_axis: list[float] = []
+    soc_timeline: list[float] = []
+
+    for day_idx, generation_fn in enumerate(profiles):
         day = _run_day(generation_fn, soc)
         soc = day["final_soc"]
         floor_hit = floor_hit or day["floor_hit"]
@@ -99,20 +114,37 @@ def simulate_persistence(
                 "min_soc": day["min_soc"],
                 "final_soc": day["final_soc"],
                 "floor_hit": day["floor_hit"],
+                "hours_at_floor": day["hours_at_floor"],
+                "unmet_wh": day["unmet_wh"],
             }
         )
+        # Offset each day's hour-of-day into a running day-fraction axis; drop
+        # the duplicated midnight sample (t=24) except on the final day.
+        last = day_idx == len(profiles) - 1
+        pts = zip(day["times"], day["soc"])
+        for t, s in pts:
+            if t >= params.DAY_HOURS and not last:
+                continue
+            days_axis.append(day_idx + t / params.DAY_HOURS)
+            soc_timeline.append(s)
 
     first_day_end = per_day[0]["final_soc"] if per_day else initial_soc
     min_margin = (
         min(d["min_soc"] for d in per_day) - params.MIN_SOC if per_day else 0.0
     )
+    hours_at_floor = sum(d["hours_at_floor"] for d in per_day)
+    unmet_wh = sum(d["unmet_wh"] for d in per_day)
 
     return {
         "initial_soc": initial_soc,
         "final_soc": soc,
         "floor_hit": floor_hit,
         "min_margin": min_margin,
+        "hours_at_floor": hours_at_floor,
+        "unmet_wh": unmet_wh,
         "per_day": per_day,
+        "days_axis": days_axis,
+        "soc_timeline": soc_timeline,
         "persistent": not floor_hit and soc >= first_day_end - 1e-2,
     }
 
