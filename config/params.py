@@ -23,3 +23,28 @@ BATTERY_CAPACITY_WH: float = BATTERY_CAPACITY_AH * BATTERY_NOMINAL_V  # ~829 Wh
 INITIAL_SOC: float = 0.50
 MIN_SOC: float = 0.20   # Li-ion DoD floor
 MAX_SOC: float = 1.0
+
+# --- PV generation, v1 (P_pv = G * area * eta_cell * eta_mppt) ---
+# ASSUMED, AtlantikSolar AS-3 class (SunPower C60 mono). Confirm vs chosen panel.
+PANEL_AREA_M2: float = 1.5
+CELL_EFFICIENCY: float = 0.22
+# Coherence: 1.5 * 0.22 * 1000 W/m^2 ~= 330 W cell gross vs 275 W array peak
+# => ~83% packing/thermal/MPPT at peak. v0 peak and (area,eff) describe the
+# same array by two paths; keep them consistent if either changes.
+
+# --- PVGIS (v1 hourly irradiance) ---
+PVGIS_ENDPOINT: str = "https://re.jrc.ec.europa.eu/api/v5_3/seriescalc"
+PVGIS_RADDATABASE: str = "PVGIS-SARAH3"
+PVGIS_RADDATABASE_FALLBACK: str = "PVGIS-SARAH2"
+# Mission location: Pampilhosa da Serra / Serra da Lousa region, central
+# Portugal interior. High historical fire incidence. Revisable mission choice.
+LATITUDE: float = 40.05
+LONGITUDE: float = -7.95
+PVGIS_ANGLE: float = 0.0         # horizontal plane -> plane irradiance = GHI
+PVGIS_ASPECT: float = 0.0        # irrelevant at angle=0
+PVGIS_PVCALCULATION: int = 0     # raw irradiance, no internal PV model
+PVGIS_COMPONENTS: int = 1        # split beam/diffuse/reflected
+PVGIS_OUTPUTFORMAT: str = "json"
+PVGIS_START_YEAR: int = 2020     # single representative year, bounds download
+PVGIS_END_YEAR: int = 2020
+PVGIS_CACHE_DIR: str = "data"
