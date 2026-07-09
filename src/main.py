@@ -1,10 +1,15 @@
-"""Entry point for the solar-UAV energy model v0."""
+"""Entry point for the solar-UAV energy model."""
 
 from __future__ import annotations
 
 from config import params
 from src.model.panel import clear_sky_power
-from src.model.simulation import simulate_day
+from src.model.simulation import (
+    pvgis_daily_profiles,
+    simulate_day,
+    simulate_persistence,
+)
+from src.utils.pvgis import fetch_ghi_series
 from src.utils.plotting import plot_day
 
 
@@ -17,15 +22,27 @@ def _print_day(label: str, result: dict) -> None:
     print(f"Persistent (1d)  : {s['persistent']}")
 
 
+def _print_persistence(label: str, result: dict) -> None:
+    print(f"\n=== {label} ===")
+    print(f"Days simulated   : {len(result['per_day'])}")
+    print(f"Start SoC        : {result['initial_soc'] * 100:6.1f} %")
+    print(f"End SoC          : {result['final_soc'] * 100:6.1f} %")
+    print(f"Min SoC margin   : {result['min_margin'] * 100:+6.1f} pp above floor")
+    print(f"Floor hit        : {result['floor_hit']}")
+    print(f"Persistent       : {result['persistent']}")
+
+
 def main() -> None:
-    # Corre apenas o modelo teórico de viabilidade base (v0)
+    # v0: single-day theoretical feasibility (clear-sky half-sine proxy).
     v0_result = simulate_day(clear_sky_power)
-    
-    # 1. Imprime os números duros no terminal
     _print_day("v0 clear-sky (half-sine)", v0_result)
-    
-    # 2. Gera a prova visual
     plot_day(v0_result, save_path="v0_clear_sky.png")
+
+    # v1: multi-day persistence on real PVGIS irradiance, fire-season worst case.
+    ghi = fetch_ghi_series()
+    profiles = pvgis_daily_profiles(ghi, params.SIM_START_DAY, params.SIM_N_DAYS)
+    v1_result = simulate_persistence(profiles)
+    _print_persistence("v1 PVGIS (late September)", v1_result)
 
 
 if __name__ == "__main__":

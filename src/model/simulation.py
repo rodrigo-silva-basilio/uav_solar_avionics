@@ -2,9 +2,10 @@ from collections.abc import Callable, Sequence
 
 from config import params
 from src.model.battery import battery_step
-from src.model.panel import clear_sky_power
+from src.model.panel import clear_sky_power, power_from_irradiance
 
 GenerationFn = Callable[[float], float]
+
 
 def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
     step = params.STEP_H
@@ -48,7 +49,8 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
         "min_soc": min_soc,
         "floor_hit": floor_hit,
     }
-    
+
+
 def simulate_day(generation_fn: GenerationFn | None = None) -> dict:
     if generation_fn is None:
         generation_fn = clear_sky_power
@@ -74,4 +76,67 @@ def simulate_day(generation_fn: GenerationFn | None = None) -> dict:
         "load_power": day["load_power"],
         "soc": day["soc"],
         "summary": summary,
-    }  
+    }
+
+
+def simulate_persistence(
+    profiles: Sequence[GenerationFn], initial_soc: float | None = None
+) -> dict:
+    if initial_soc is None:
+        initial_soc = params.MAX_SOC
+
+    soc = initial_soc
+    per_day: list[dict] = []
+    floor_hit = False
+
+    for generation_fn in profiles:
+        day = _run_day(generation_fn, soc)
+        soc = day["final_soc"]
+        floor_hit = floor_hit or day["floor_hit"]
+        per_day.append(
+            {
+                "generated_wh": day["generated_wh"],
+                "min_soc": day["min_soc"],
+                "final_soc": day["final_soc"],
+                "floor_hit": day["floor_hit"],
+            }
+        )
+
+    first_day_end = per_day[0]["final_soc"] if per_day else initial_soc
+    min_margin = (
+        min(d["min_soc"] for d in per_day) - params.MIN_SOC if per_day else 0.0
+    )
+
+    return {
+        "initial_soc": initial_soc,
+        "final_soc": soc,
+        "floor_hit": floor_hit,
+        "min_margin": min_margin,
+        "per_day": per_day,
+        "persistent": not floor_hit and soc >= first_day_end - 1e-2,
+    }
+
+
+def pvgis_daily_profiles(
+    ghi_series: Sequence[float], start_day: int, n_days: int
+) -> list[GenerationFn]:
+    """Slice an hourly GHI series into per-day generation functions (v1).
+
+    Each returned function maps hour-of-day [0, 24) to array power (W), holding
+    the hourly PVGIS value across the sub-hourly integration step. start_day is
+    the zero-based day-of-year index into the series.
+    """
+    profiles: list[GenerationFn] = []
+    for day in range(n_days):
+        base = (start_day + day) * 24
+        day_ghi = ghi_series[base : base + 24]
+
+        # Bind day_ghi per iteration; a bare closure would capture the loop
+        # variable and make every profile read the last day.
+        def make_profile(hourly: Sequence[float]) -> GenerationFn:
+            def generation_fn(t: float) -> float:
+                return power_from_irradiance(hourly[int(t) % 24])
+            return generation_fn
+
+        profiles.append(make_profile(day_ghi))
+    return profiles

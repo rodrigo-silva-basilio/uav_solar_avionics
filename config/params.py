@@ -28,6 +28,7 @@ MAX_SOC: float = 1.0
 # ASSUMED, AtlantikSolar AS-3 class (SunPower C60 mono). Confirm vs chosen panel.
 PANEL_AREA_M2: float = 1.5
 CELL_EFFICIENCY: float = 0.22
+PACKING_EFFICIENCY: float = 0.83   # cell->array losses (packing, mismatch, wiring)
 # Coherence: 1.5 * 0.22 * 1000 W/m^2 ~= 330 W cell gross vs 275 W array peak
 # => ~83% packing/thermal/MPPT at peak. v0 peak and (area,eff) describe the
 # same array by two paths; keep them consistent if either changes.
@@ -48,3 +49,9 @@ PVGIS_OUTPUTFORMAT: str = "json"
 PVGIS_START_YEAR: int = 2020     # single representative year, bounds download
 PVGIS_END_YEAR: int = 2020
 PVGIS_CACHE_DIR: str = "data"
+
+# --- Persistence simulation window (v1) ---
+# Fire-season worst case for energy: late September. Fire risk still high while
+# generation has already declined from the June peak.
+SIM_START_DAY: int = 258   # ~15 Sep (zero-based day-of-year index)
+SIM_N_DAYS: int = 7
