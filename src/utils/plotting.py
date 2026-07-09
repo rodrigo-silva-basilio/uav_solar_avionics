@@ -28,4 +28,4 @@ def plot_day(result: dict, save_path: str = "v0_clear_sky.png") -> None:
 
     fig.tight_layout()
     fig.savefig(save_path, dpi=110)
-    print(f"Gráfico gerado com sucesso: {save_path}")
+    print(f"Graphic generated: {save_path}")
