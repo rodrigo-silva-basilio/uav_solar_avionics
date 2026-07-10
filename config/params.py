@@ -11,7 +11,12 @@ SUNRISE_H: float = 6.0
 SUNSET_H: float = 19.5
 
 # --- Load (v0/v1: constant sink) ---
-LOAD_POWER_W: float = 44.0  # avionics + cruise. Excludes climb peaks (~450 W).
+# Cruise load, level flight in calm air. Sourced from ETH AtlantikSolar
+# reference platform (5.6 m span, 6.9 kg): ~40-46 W at 8.3-9 m/s, ~45 W
+# typical. PROVISIONAL: excludes climb (~450 W peaks) and wind penalty;
+# a level-flight floor, so the model is optimistic on load. To be replaced
+# by Joao's mission-model output once available.
+LOAD_POWER_W: float = 45.0
 
 # --- Battery (6S12P, 72x Panasonic NCR18650B) ---
 # Charge is the source of truth for the Coulomb-count ODE (dSoC/dt = -I_bat / Q).
