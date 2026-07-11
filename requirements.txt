@@ -1,3 +1,5 @@
 matplotlib
 scipy
 matplotlib
+scipy
+matplotlib
