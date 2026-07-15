@@ -17,13 +17,14 @@ import argparse
 from config import params
 from src.analysis.cap_check import print_cap_check, run_cap_check
 from src.model.simulation import pvgis_daily_profiles
-from src.utils.pvgis import fetch_ghi_series
+from src.utils.pvgis import fetch_ghi_series, fetch_temp_series
 
 
 def build_profiles():
     """Mesma corrida v1 do main: Pampilhosa, setembro, SIM_N_DAYS dias."""
     ghi = fetch_ghi_series()
-    return pvgis_daily_profiles(ghi, params.SIM_START_DAY, params.SIM_N_DAYS)
+    temp = fetch_temp_series()
+    return pvgis_daily_profiles(ghi, temp, params.SIM_START_DAY, params.SIM_N_DAYS)
 
 
 def main() -> None:

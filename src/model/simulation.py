@@ -153,25 +153,32 @@ def simulate_persistence(
 
 
 def pvgis_daily_profiles(
-    ghi_series: Sequence[float], start_day: int, n_days: int
+    ghi_series: Sequence[float],
+    temp_series: Sequence[float],
+    start_day: int,
+    n_days: int,
 ) -> list[GenerationFn]:
-    """Slice an hourly GHI series into per-day generation functions (v1).
+    """Slice hourly GHI and T2m series into per-day generation functions (v1).
 
     Each returned function maps hour-of-day [0, 24) to array power (W), holding
     the hourly PVGIS value across the sub-hourly integration step. start_day is
-    the zero-based day-of-year index into the series.
+    the zero-based day-of-year index into the series. ghi_series and
+    temp_series must be aligned index-for-index (both come from the same
+    PVGIS payload via src.utils.pvgis).
     """
     profiles: list[GenerationFn] = []
     for day in range(n_days):
         base = (start_day + day) * 24
         day_ghi = ghi_series[base : base + 24]
+        day_temp = temp_series[base : base + 24]
 
-        # Bind day_ghi per iteration; a bare closure would capture the loop
-        # variable and make every profile read the last day.
-        def make_profile(hourly: Sequence[float]) -> GenerationFn:
+        # Bind day_ghi/day_temp per iteration; a bare closure would capture
+        # the loop variable and make every profile read the last day.
+        def make_profile(hourly: Sequence[float], hourly_temp: Sequence[float]) -> GenerationFn:
             def generation_fn(t: float) -> float:
-                return power_from_irradiance(hourly[int(t) % 24])
+                idx = int(t) % 24
+                return power_from_irradiance(hourly[idx], hourly_temp[idx])
             return generation_fn
 
-        profiles.append(make_profile(day_ghi))
+        profiles.append(make_profile(day_ghi, day_temp))
     return profiles

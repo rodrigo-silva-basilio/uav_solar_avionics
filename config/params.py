@@ -29,14 +29,34 @@ INITIAL_SOC: float = 0.50
 MIN_SOC: float = 0.20   # Li-ion DoD floor
 MAX_SOC: float = 1.0
 
-# --- PV generation, v1 (P_pv = G * area * eta_cell * eta_mppt) ---
-# ASSUMED, AtlantikSolar AS-3 class (SunPower C60 mono). Confirm vs chosen panel.
-PANEL_AREA_M2: float = 1.5
-CELL_EFFICIENCY: float = 0.22
-PACKING_EFFICIENCY: float = 0.83   # cell->array losses (packing, mismatch, wiring)
-# Coherence: 1.5 * 0.22 * 1000 W/m^2 ~= 330 W cell gross vs 275 W array peak
-# => ~83% packing/thermal/MPPT at peak. v0 peak and (area,eff) describe the
-# same array by two paths; keep them consistent if either changes.
+# --- PV cell: SunPower C60, bin H (datasheet #001-66352 Rev A4) ---
+# Reference cell (D6). Area verified by reproducing datasheet efficiency
+# across bins G-J to <0.2 pp (pseudo-square 125x125 mm, d=160 mm wafer).
+CELL_AREA_M2: float = 0.015333
+CELL_VMP_V: float = 0.577
+CELL_VOC_V: float = 0.684
+CELL_ISC_A: float = 6.26          # series string: independent of N_CELLS
+CELL_PMP_W: float = 3.38
+CELL_EFF_STC: float = 0.2204      # Pmp / (area * 1000). NOT a round 0.22
+CELL_TC_V_PER_C: float = -1.8e-3  # per cell, V/degC
+CELL_TC_P_PER_C: float = -0.0032  # relative power, per degC
+
+# --- Array (D6: decision, not assumption) ---
+# 84 = 2 wings x 42 (6x7). Vmp,STC 48.5 V (consistent with the 48 V nominal
+# bus decision), Voc(-20 C) = 64.3 V: 15.7 V margin to INA240 (80 V), 35.7 V
+# to the 100 V MOSFET. Electrical design holds for any N <= 96.
+N_CELLS: int = 84
+ARRAY_CELL_AREA_M2: float = N_CELLS * CELL_AREA_M2   # 1.288 m2 = 86% of 1.5 m2 wing
+ETA_MISMATCH_WIRING: float = 0.97  # engineering allowance, declared, not measured.
+                                   # Replaces PACKING_EFFICIENCY, which conflated
+                                   # geometry, cell temperature and MPPT (derived
+                                   # from an STC-vs-solstice power ratio).
+
+# --- Cell temperature (NOCT model) ---
+# The actual fix: cell temperature was previously unmodeled, hidden inside
+# the 0.83 fudge. NOCT 45 C is module-typical; wing-laminated cells may run
+# hotter or cooler (report limitation, Level 1.5 note).
+NOCT_C: float = 45.0
 
 # --- PVGIS (v1 hourly irradiance) ---
 PVGIS_ENDPOINT: str = "https://re.jrc.ec.europa.eu/api/v5_3/seriescalc"

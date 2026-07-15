@@ -101,6 +101,21 @@ def _extract_plane_global(payload: dict) -> list[float]:
     return [r["Gb(i)"] + r["Gd(i)"] + r["Gr(i)"] for r in hourly]
 
 
+def _extract_plane_temp(payload: dict) -> list[float]:
+    """T2m [degC] from an angle-keyed payload. Angle-independent (weather,
+    not geometry), so the same payload used for irradiance already carries
+    it -- no extra fetch or cache entry needed."""
+    hourly = payload["outputs"]["hourly"]
+    return [r["T2m"] for r in hourly]
+
+
+def _fetch_angle_payload(angle: float) -> dict:
+    try:
+        return _fetch_raw(params.PVGIS_RADDATABASE, angle)
+    except (urllib.error.URLError, urllib.error.HTTPError):
+        return _fetch_raw(params.PVGIS_RADDATABASE_FALLBACK, angle)
+
+
 def fetch_plane_irradiance(angle: float) -> list[float]:
     """Hourly in-plane global irradiance [W/m^2] at a given surface tilt.
 
@@ -108,11 +123,16 @@ def fetch_plane_irradiance(angle: float) -> list[float]:
     is keyed by tilt angle so a sweep neither overwrites nor reads back the
     angle-agnostic baseline cache.
     """
-    try:
-        payload = _fetch_raw(params.PVGIS_RADDATABASE, angle)
-    except (urllib.error.URLError, urllib.error.HTTPError):
-        payload = _fetch_raw(params.PVGIS_RADDATABASE_FALLBACK, angle)
-    return _extract_plane_global(payload)
+    return _extract_plane_global(_fetch_angle_payload(angle))
+
+
+def fetch_plane_temp(angle: float) -> list[float]:
+    """Hourly T2m [degC], same angle-keyed cache as fetch_plane_irradiance.
+
+    Same payload, same fallback path -- aligned index-for-index with the
+    irradiance series by construction.
+    """
+    return _extract_plane_temp(_fetch_angle_payload(angle))
 
 
 # --------------------------------------------------------------------------- #
@@ -122,7 +142,8 @@ def fetch_plane_irradiance(angle: float) -> list[float]:
 def run_angle(angle: float, n_days: int) -> dict:
     """Run the v1 persistence simulation at a single tilt angle."""
     irradiance = fetch_plane_irradiance(angle)
-    profiles = pvgis_daily_profiles(irradiance, params.SIM_START_DAY, n_days)
+    temp = fetch_plane_temp(angle)
+    profiles = pvgis_daily_profiles(irradiance, temp, params.SIM_START_DAY, n_days)
     result = simulate_persistence(profiles)
 
     harvested = sum(d["generated_wh"] for d in result["per_day"])

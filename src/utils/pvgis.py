@@ -70,14 +70,33 @@ def _extract_ghi(payload: dict) -> list[float]:
     return ghi
 
 
+def _extract_temp(payload: dict) -> list[float]:
+    """Pull the 2m air temperature series (degC) from a PVGIS payload."""
+    hourly = payload["outputs"]["hourly"]
+    return [record["T2m"] for record in hourly]
+
+
+def _fetch_payload() -> dict:
+    """Return the cached/fetched PVGIS payload, primary db with fallback."""
+    try:
+        return _fetch_raw(params.PVGIS_RADDATABASE)
+    except (urllib.error.URLError, urllib.error.HTTPError):
+        return _fetch_raw(params.PVGIS_RADDATABASE_FALLBACK)
+
+
 def fetch_ghi_series() -> list[float]:
     """Hourly GHI series (W/m^2) for the mission location.
 
     Tries the primary radiation database, falls back to the secondary one on
     any network or HTTP failure. Raises if both fail.
     """
-    try:
-        payload = _fetch_raw(params.PVGIS_RADDATABASE)
-    except (urllib.error.URLError, urllib.error.HTTPError):
-        payload = _fetch_raw(params.PVGIS_RADDATABASE_FALLBACK)
-    return _extract_ghi(payload)
+    return _extract_ghi(_fetch_payload())
+
+
+def fetch_temp_series() -> list[float]:
+    """Hourly 2m air temperature series (degC), same grid as fetch_ghi_series.
+
+    Same cache, same fallback path, so the two series are always aligned
+    index-for-index -- required for the NOCT cell-temperature model.
+    """
+    return _extract_temp(_fetch_payload())

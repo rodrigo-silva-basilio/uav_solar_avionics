@@ -7,7 +7,7 @@ from src.model.simulation import (
     simulate_day,
     simulate_persistence,
 )
-from src.utils.pvgis import fetch_ghi_series
+from src.utils.pvgis import fetch_ghi_series, fetch_temp_series
 from src.utils.plotting import plot_day, plot_persistence
 def _fmt_shortfall(unmet_wh: float) -> str:
     charges = unmet_wh / params.BATTERY_CAPACITY_WH
@@ -38,7 +38,8 @@ def main() -> None:
     plot_day(v0_result, save_path="v0_clear_sky.png")
     # v1: multi-day persistence on real PVGIS irradiance, fire-season worst case.
     ghi = fetch_ghi_series()
-    profiles = pvgis_daily_profiles(ghi, params.SIM_START_DAY, params.SIM_N_DAYS)
+    temp = fetch_temp_series()
+    profiles = pvgis_daily_profiles(ghi, temp, params.SIM_START_DAY, params.SIM_N_DAYS)
     v1_result = simulate_persistence(profiles)
     _print_persistence("v1 PVGIS (late September)", v1_result)
     plot_persistence(v1_result, save_path="v1_persistence.png")
