@@ -149,17 +149,18 @@ def main() -> None:
     for label, _, _, _, note in unc + dec:
         print(f"  {label:<18} {note}")
 
-    converter_axes = ("tracking eff", "conversion eff")
-    converter = sum(r[3] for r in unc if r[0] in converter_axes)
-    other = max(r[3] for r in unc if r[0] not in converter_axes)
-    print(f"\nconverter axes combined swing : {converter:.0f} Wh")
-    print(f"largest non-converter swing   : {other:.0f} Wh")
-    ratio = converter / other if other else float("inf")
-    print(f"ratio                         : {ratio:.2f}")
-    if ratio >= 0.8:
-        print("  -> converter comparable or dominant: the strong thesis holds.")
-    else:
-        print("  -> converter smaller: state the fallback framing explicitly.")
+    print("\nNormalised by band width, since the bands are chosen, not measured:")
+    print(f"{'axis':<18}{'band pp':>9}{'Wh per pp':>12}")
+    for label, _, _, swing, _ in unc:
+        key, low, high, _ = UNCERTAINTY_AXES[label]
+        span = abs(high - low)
+        pp = span * 100 if span < 1 else span
+        print(f"{label:<18}{pp:>9.1f}{swing / pp:>12.1f}")
+
+    print("\nThe ranking above is only as meaningful as the bands feeding it,\n"
+          "and every band here is an engineering judgement. What the sweep does\n"
+          "establish is the gap between the two classes: the largest single\n"
+          "uncertainty is a fraction of the load decision.")
 
 
 if __name__ == "__main__":
