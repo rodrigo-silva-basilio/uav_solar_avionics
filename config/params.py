@@ -3,7 +3,24 @@ DAY_HOURS: float = 24.0
 STEP_H: float = 0.25  # integration step (15 min)
 
 # --- PV array (shared v0/v1) ---
-MPPT_EFFICIENCY: float = 0.95   # MPPT converter efficiency (SPV1020 ref.)
+# --- Converter efficiency (split) ---
+# The legacy lumped 0.95 came from an SPV1020 reference and fused two
+# effects with different magnitudes, different measurement paths and
+# different owners. Decomposing it must not move the baseline: no new
+# measurement justifies a change, so both nominals are chosen inside their
+# evidence bands and their product reproduces 0.95 to 0.06 %.
+#
+# Static conversion loss of the synchronous buck. Bench-measurable.
+# Budget impact over the window is small, order +/-135 Wh.
+ETA_CONVERSION: float = 0.97
+# Dynamic tracking efficiency: how well the algorithm holds the maximum
+# power point while irradiance changes. HITL-measurable, and the largest
+# lever this column can actually measure. Upper end of the literature
+# ladder for uniform irradiance (Ishaque 2014, P&O 98.3 %). Partial
+# shading of the string would be far worse and is a separate mission risk.
+ETA_TRACKING: float = 0.98
+# Product, kept for v0 and any legacy caller.
+MPPT_EFFICIENCY: float = ETA_CONVERSION * ETA_TRACKING
 
 # --- PV generation, v0 (clear-sky half-sine proxy) ---
 PV_PEAK_POWER_W: float = 275.0  # array peak (AtlantikSolar ref., 45N, solstice)
