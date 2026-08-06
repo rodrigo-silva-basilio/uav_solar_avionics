@@ -1,0 +1,125 @@
+/**
+ * @file supervisor.c
+ * @brief State machine, fault policy, thermal derating, panel detection.
+ */
+#include "supervisor.h"
+
+#include "params.h"
+
+/* Intervals as invocation counts. Rounded up so a threshold is never reached
+ * early; a fifth of a second either way means nothing to any of these. */
+#define TICKS(seconds) ((uint32_t)((seconds) * SUPERVISOR_HZ + 0.999f))
+
+#define ABSENT_TICKS    TICKS(ABSENT_HOLD_S)
+#define COOLDOWN_TICKS  TICKS(FAULT_COOLDOWN_S)
+
+/* Long enough to charge the bootstrap capacitor several thousand times over.
+ * The time constant is tens of nanoseconds, so this is not a delicate number;
+ * it exists because omitting the phase entirely is the plausible mistake. */
+#define PRECHARGE_TICKS 1u
+
+static void enter(supervisor_state_t *s, supervisor_phase_t phase)
+{
+    s->phase = phase;
+    s->ticks_in_phase = 0;
+}
+
+float supervisor_derated_limit(float t_ind_c)
+{
+    if (t_ind_c <= T_DERATE_START_C) {
+        return I_LIMIT_A;
+    }
+    if (t_ind_c >= T_DERATE_END_C) {
+        return 0.0f;
+    }
+    const float span = T_DERATE_END_C - T_DERATE_START_C;
+    return I_LIMIT_A * (T_DERATE_END_C - t_ind_c) / span;
+}
+
+/* At night the body diode of Q1 holds VIN near 23 V, above the 18 V UVLO, so
+ * voltage alone cannot separate darkness from heavy cloud. Both conditions
+ * have to hold, and hold for a while: a passing cloud is not nightfall. */
+static bool panel_absent(const hal_meas_t *m)
+{
+    return m->v_pv < V_PV_ABSENT_V && m->i_pv < I_PV_ABSENT_A;
+}
+
+void supervisor_init(supervisor_state_t *s)
+{
+    s->phase = SUP_STOP;
+    s->ticks_in_phase = 0;
+    s->absent_ticks = ABSENT_TICKS;   /* start assuming no panel until seen */
+    s->retries = 0;
+    s->latched = false;
+    s->i_limit = I_LIMIT_A;
+}
+
+bool supervisor_wants_pwm(const supervisor_state_t *s)
+{
+    return s->phase == SUP_PRECHARGE || s->phase == SUP_RUNNING;
+}
+
+void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
+                     bool fault, bool pgood)
+{
+    s->ticks_in_phase++;
+
+    s->absent_ticks = panel_absent(m) ? s->absent_ticks + 1 : 0;
+    s->i_limit = supervisor_derated_limit(m->t_ind);
+
+    /* Overtemperature is a fault in its own right, not merely a derate to
+     * zero: at zero limit the loop would sit there indefinitely with the
+     * stage still switching. */
+    const bool too_hot = m->t_ind >= T_FAULT_C;
+
+    if ((fault || too_hot) && s->phase != SUP_FAULT) {
+        enter(s, SUP_FAULT);
+        return;
+    }
+
+    switch (s->phase) {
+    case SUP_STOP:
+        if (!s->latched && pgood && s->absent_ticks == 0) {
+            enter(s, SUP_PRECHARGE);
+        }
+        break;
+
+    case SUP_PRECHARGE:
+        if (s->ticks_in_phase >= PRECHARGE_TICKS) {
+            enter(s, SUP_RUNNING);
+            /* The retry budget is per fault episode, not per lifetime: a trip
+             * this morning should not narrow the margin this afternoon. */
+            s->retries = 0;
+        }
+        break;
+
+    case SUP_RUNNING:
+        if (s->absent_ticks >= ABSENT_TICKS) {
+            enter(s, SUP_STOP);
+        }
+        break;
+
+    case SUP_FAULT:
+        if (s->latched || s->ticks_in_phase < COOLDOWN_TICKS) {
+            break;
+        }
+        if (fault || too_hot) {
+            /* Still asserted after the cooldown, so rearming would only trip
+             * again. Spend a retry and wait again. */
+            s->ticks_in_phase = 0;
+            if (++s->retries >= FAULT_MAX_RETRIES) {
+                s->latched = true;
+            }
+            break;
+        }
+        if (++s->retries >= FAULT_MAX_RETRIES) {
+            /* Repeated tripping at high cadence is what broken hardware looks
+             * like, and rearming into broken hardware destroys parts. A
+             * stopped converter is preferable to one that keeps trying. */
+            s->latched = true;
+            break;
+        }
+        enter(s, SUP_STOP);
+        break;
+    }
+}
