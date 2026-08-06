@@ -1,0 +1,72 @@
+/**
+ * @file hitl_protocol.h
+ * @brief Frame format shared with the Python plant model.
+ *
+ * The two sides run in lock step: the model advances one step and sends
+ * measurements, the firmware answers with a duty cycle, the model advances
+ * again. No wall clock is involved anywhere, so line rate affects how long a
+ * run takes and nothing else. A run at 115200 baud produces the same numbers
+ * as one at 2 Mbaud, it just finishes later.
+ *
+ * Two consequences, stated so they are not discovered later. This says
+ * nothing about whether the control law fits in its interrupt, which is
+ * measured on the board with the cycle counter and nowhere else. And with no
+ * wall clock, simulated seconds cost frames: the supervisor runs at 10 Hz
+ * against a 100 us control period, so its intervals take a thousand frames
+ * each, and the five second panel-absent hold takes fifty thousand. Any test
+ * exercising the state machine has to be sized in those terms rather than in
+ * seconds.
+ *
+ * Binary rather than text. Serialising floats through decimal introduces
+ * rounding that looks exactly like a control error, and chasing one of those
+ * costs more than the format ever saves.
+ *
+ * Both structures are packed and little endian, matching Cortex-M and x86.
+ * The Python side declares the same layout; see src/hitl/protocol.py.
+ */
+#ifndef HITL_PROTOCOL_H
+#define HITL_PROTOCOL_H
+
+#include <stdint.h>
+
+#define HITL_MAGIC_TO_MCU   0x5A5Au
+#define HITL_MAGIC_FROM_MCU 0xA5A5u
+
+/** Model to firmware: one set of plant measurements. */
+typedef struct __attribute__((packed)) {
+    uint16_t magic;
+    uint16_t seq;     /**< Increments every frame; see below */
+    float    v_pv;    /**< [V] */
+    float    i_pv;    /**< [A] */
+    float    v_bus;   /**< [V] */
+    float    i_out;   /**< [A] */
+    float    t_ind;   /**< [degC] */
+    uint16_t crc;
+} hitl_rx_frame_t;
+
+/** Firmware to model: the duty applied, plus enough state to debug with. */
+typedef struct __attribute__((packed)) {
+    uint16_t magic;
+    uint16_t seq;     /**< Echoes the frame being answered */
+    float    duty;
+    uint8_t  phase;   /**< supervisor_phase_t */
+    uint8_t  flags;   /**< See HITL_FLAG_* below */
+    uint16_t isr_cycles; /**< Control step duration, saturating */
+    uint16_t crc;
+} hitl_tx_frame_t;
+
+#define HITL_FLAG_CC_ACTIVE  (1u << 0)
+#define HITL_FLAG_FAULT      (1u << 1)
+#define HITL_FLAG_LATCHED    (1u << 2)
+#define HITL_FLAG_AT_D_MIN   (1u << 3)
+#define HITL_FLAG_AT_D_MAX   (1u << 4)
+
+/**
+ * @brief CRC-16/CCITT-FALSE over a byte range.
+ *
+ * Computed over every field before crc itself. Cheap, and it catches the
+ * framing errors that otherwise present as implausible measurements.
+ */
+uint16_t hitl_crc16(const uint8_t *data, uint16_t len);
+
+#endif /* HITL_PROTOCOL_H */

@@ -1,0 +1,104 @@
+/**
+ * @file main.c
+ * @brief Wires the control law, the tracker and the supervisor to a HAL.
+ *
+ * Identical in both build modes. Which HAL is linked decides whether this
+ * drives a converter or a plant model, and nothing here knows which.
+ *
+ * Three cadences share one loop. Control runs every tick; the tracker acts
+ * once per MPPT_TICKS ticks; the supervisor once per SUPERVISOR_TICKS. They
+ * are derived from the periods in params.h rather than written as counts, so
+ * changing a period cannot leave a stale divisor behind.
+ */
+#include "control.h"
+#include "hal.h"
+#include "hitl_protocol.h"
+#include "mppt.h"
+#include "params.h"
+#include "supervisor.h"
+
+#define MPPT_TICKS       ((uint32_t)(MPPT_PERIOD_S / CONTROL_PERIOD_S + 0.5f))
+#define SUPERVISOR_TICKS ((uint32_t)(1.0f / (SUPERVISOR_HZ * CONTROL_PERIOD_S) \
+                                     + 0.5f))
+
+/* Defined by hal_hitl.c only. Weak so a board build links without it. */
+void hitl_set_status(uint8_t phase, uint8_t flags, uint16_t isr_cycles)
+    __attribute__((weak));
+
+static uint8_t status_flags(const control_state_t *c,
+                            const supervisor_state_t *s)
+{
+    uint8_t f = 0;
+    if (c->cc_active)                { f |= HITL_FLAG_CC_ACTIVE; }
+    if (s->phase == SUP_FAULT)       { f |= HITL_FLAG_FAULT; }
+    if (s->latched)                  { f |= HITL_FLAG_LATCHED; }
+    /* Whether the applied duty is sitting on a limit rather than where the
+     * loop wanted it. Without this a trace of constant duty cannot be told
+     * apart from a loop that is satisfied, and on a cold start the lower
+     * limit binds for several hundred cycles before the loop has any
+     * authority at all. */
+    if (c->duty <= c->d_min + 1e-6f) { f |= HITL_FLAG_AT_D_MIN; }
+    if (c->duty >= D_MAX - 1e-6f)    { f |= HITL_FLAG_AT_D_MAX; }
+    return f;
+}
+
+int main(void)
+{
+    control_state_t control;
+    mppt_state_t mppt;
+    supervisor_state_t supervisor;
+    hal_meas_t m;
+
+    control_init(&control);
+    supervisor_init(&supervisor);
+    /* Start the tracker at open circuit and walk down, which is where a cold
+     * start begins with no current drawn. */
+    mppt_init(&mppt, V_REF_MAX_V);
+
+    uint32_t tick = 0;
+    float v_ref = V_REF_MAX_V;
+    bool pwm_on = false;
+
+    for (;;) {
+        hal_wait_tick();
+        hal_read_all(&m);
+        tick++;
+
+        if (tick % SUPERVISOR_TICKS == 0) {
+            supervisor_step(&supervisor, &m,
+                            hal_fault_active(), hal_pgood());
+
+            const bool want = supervisor_wants_pwm(&supervisor);
+            if (want && !pwm_on) {
+                /* Charge the bootstrap capacitor before the high side is
+                 * asked to switch, and restart the loops from rest: their
+                 * accumulated state describes an operating point that no
+                 * longer exists. */
+                hal_precharge_bootstrap();
+                control_init(&control);
+                mppt_init(&mppt, V_REF_MAX_V);
+                v_ref = V_REF_MAX_V;
+                hal_pwm_enable();
+            } else if (!want && pwm_on) {
+                hal_pwm_disable();
+            }
+            pwm_on = want;
+
+            hal_led_heartbeat((tick / SUPERVISOR_TICKS) & 1u);
+            hal_led_fault(supervisor.phase == SUP_FAULT);
+        }
+
+        if (pwm_on && tick % MPPT_TICKS == 0) {
+            v_ref = mppt_step(&mppt, m.v_pv * m.i_pv);
+        }
+
+        const float duty = control_step(&control, &m, v_ref,
+                                        supervisor.i_limit);
+
+        if (hitl_set_status) {
+            hitl_set_status((uint8_t)supervisor.phase,
+                            status_flags(&control, &supervisor), 0);
+        }
+        hal_write_duty(duty);
+    }
+}

@@ -93,7 +93,15 @@ void hal_fault_clear(void);
 /** Auxiliary supply good. */
 bool hal_pgood(void);
 
-/** Microseconds since start, for timeouts and for the ISR budget. */
+/**
+ * @brief Microseconds since start.
+ *
+ * Wraps every 71.6 minutes, which a flight of any length crosses several
+ * times. Intended for measuring short intervals, chiefly the interrupt
+ * budget, where a wrap cannot fall inside the measurement. Anything counting
+ * seconds should count its own invocations at a known cadence instead, as
+ * the supervisor does, rather than subtract two of these values.
+ */
 uint32_t hal_micros(void);
 
 void hal_led_heartbeat(bool on);
