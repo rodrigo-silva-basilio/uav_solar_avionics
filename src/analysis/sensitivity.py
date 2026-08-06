@@ -71,6 +71,12 @@ UNCERTAINTY_AXES = {
         "ETA_MISMATCH_WIRING", 0.94, 0.99,
         "engineering allowance, never measured against a wing layout",
     ),
+    "camber": (
+        "ETA_CAMBER", 0.90, 0.96,
+        "section camber and diffuse fraction, both estimated: the band is "
+        "wider than the mismatch one because it rests on two geometric "
+        "unknowns rather than a single allowance",
+    ),
     "cell NOCT": (
         "NOCT_C", 40.0, 55.0,
         "wing lamination raises it, cruise-speed convection lowers it",

@@ -69,6 +69,12 @@ ETA_MISMATCH_WIRING: float = 0.97  # engineering allowance, declared, not measur
                                    # geometry, cell temperature and MPPT (derived
                                    # from an STC-vs-solstice power ratio).
 
+ETA_CAMBER: float = 0.958  # baseline 2020; see camber_factor.py.
+                            # NOT year-independent: the diffuse fraction runs
+                            # 26 % in clear years to 56 % in cloudy ones, and
+                            # the penalty falls away with diffuse light, so
+                            # window_sweep overrides this per year.
+
 # --- Cell temperature (NOCT model) ---
 # The actual fix: cell temperature was previously unmodeled, hidden inside
 # the 0.83 fudge. NOCT 45 C is module-typical; wing-laminated cells may run

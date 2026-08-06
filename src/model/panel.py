@@ -40,6 +40,7 @@ def power_from_irradiance(irradiance: float, t_amb_c: float) -> float:
         * params.CELL_EFF_STC
         * k_temp(irradiance, t_amb_c)
         * params.ETA_MISMATCH_WIRING
+        * params.ETA_CAMBER
         * params.ETA_CONVERSION
         * params.ETA_TRACKING
     )
