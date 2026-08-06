@@ -1,0 +1,181 @@
+/**
+ * @file params.h
+ * @brief Every constant the firmware needs, with where each one came from.
+ *
+ * Physical quantities only. No register values, no counter reloads, no DAC
+ * codes: hal_board.c owns the arithmetic that turns these into hardware, and
+ * it is the only file allowed to know an STM32 is involved. hal_hitl.c
+ * includes this same header and has no timer at all.
+ *
+ * Values marked "shared with the plant model" are cross-checked against
+ * src/analysis/cv_loop_model.py by firmware/test/test_shared_constants.py.
+ * Change one side and that test fails, which is the point.
+ */
+#ifndef PARAMS_H
+#define PARAMS_H
+
+/* -------------------------------------------------------------------------
+ * Timing
+ * ---------------------------------------------------------------------- */
+
+/** Switching frequency [Hz]. Sets the inductor ripple and the loop area. */
+#define F_SW_HZ                 100000.0f
+
+/** Control period [s]. Shared with the plant model as TD.
+ *  Not a free choice: the phase margins were computed with this transport
+ *  delay, so moving it invalidates the margin table in guia_controlo_v2. */
+#define CONTROL_PERIOD_S        100e-6f
+
+/** MPPT perturbation period [s]. The hard case is a cloud edge at 5 % per
+ *  10 ms, which is what sets this rather than any settling requirement. */
+#define MPPT_PERIOD_S           10e-3f
+
+/* -------------------------------------------------------------------------
+ * Power stage. Shared with the plant model.
+ * ---------------------------------------------------------------------- */
+
+/** Main inductor [H]. Wuerth 7443783533470. */
+#define L_H                     47e-6f
+
+/** Effective input bank [F]: 3 x 39 uF OS-CON plus derated MLCC. */
+#define CIN_F                   128e-6f
+
+/** Battery bus [V]. 6S12P Li-ion, nominal. */
+#define VBUS_V                  24.0f
+
+/** Series resistance of the whole inductor branch [Ohm], at temperature.
+ *  Not the winding DCR alone: DCR at 80 C 14.6 m, output shunt 2.0 m,
+ *  duty-weighted Rds_on 4.5 m, copper and vias 2.0 m. Band 21.6 to 26.0. */
+#define RL_OHM                  0.0231f
+
+/* -------------------------------------------------------------------------
+ * Sense chain. Volts at the ADC pin to physical units.
+ * ---------------------------------------------------------------------- */
+
+/** Panel voltage divider ratio. Full scale is 3.3 / 0.0476 = 69.3 V against
+ *  a worst-case Voc of 64.3 V at -20 C: only 7 % of headroom, so the reading
+ *  clips before the MOSFETs are anywhere near their 100 V rating. */
+#define V_PV_DIVIDER            0.0476f
+#define V_PV_SCALE              (1.0f / V_PV_DIVIDER)
+
+/** Bus voltage divider ratio. Full scale 39.6 V against 25.2 V charged. */
+#define V_BUS_DIVIDER           0.0833f
+#define V_BUS_SCALE             (1.0f / V_BUS_DIVIDER)
+
+/** Panel current: 5 mOhm shunt into an INA240A2 at gain 50.
+ *  0.25 V per amp, full scale 13.2 A against an array Isc of 6.26 A. */
+#define I_PV_SHUNT_OHM          5e-3f
+#define I_PV_GAIN               50.0f
+#define I_PV_SCALE              (1.0f / (I_PV_SHUNT_OHM * I_PV_GAIN))
+
+/** Output current: 2 mOhm shunt into an INA240A2 at gain 50.
+ *  0.1 V per amp, full scale 33 A. Unidirectional: REF is at ground, so a
+ *  reversed inductor current reads as zero rather than as negative. That is
+ *  what D_MIN_MARGIN below exists to prevent. */
+#define I_OUT_SHUNT_OHM         2e-3f
+#define I_OUT_GAIN              50.0f
+#define I_OUT_SCALE             (1.0f / (I_OUT_SHUNT_OHM * I_OUT_GAIN))
+
+/* -------------------------------------------------------------------------
+ * Control gains
+ * ---------------------------------------------------------------------- */
+
+/** CV integrator gain [duty per volt per second]. Shared with the plant
+ *  model: omega_c / |P(0)| at the MPP, placing crossover at 100 Hz.
+ *  Sign convention: P(0) < 0, so more duty pulls the panel voltage down and
+ *  the error is formed as (v_pv - reference), not the other way round. Get
+ *  this backwards and the operating point runs to Voc in milliseconds while
+ *  looking exactly like a hardware fault. */
+#define KI_CV                   6.54422f
+#define KI_CV_PER_CYCLE         (KI_CV * CONTROL_PERIOD_S)
+
+/** CC integrator gain [duty per amp per second]. Same convention:
+ *  omega_c / |di_L/dd| at 500 Hz, where |di_L/dd| = V_pv / (omega_c * L).
+ *  Sized deliberately rather than chosen conservatively: below a threshold
+ *  of roughly 0.3 to 1.0 the cold start stalls whatever the anti-windup
+ *  policy, so a cautious small value is the failure mode, not the safe one. */
+#define KI_CC                   9.66399f
+#define KI_CC_PER_CYCLE         (KI_CC * CONTROL_PERIOD_S)
+
+/** Notch on the LC resonance at the MPP. Shared with the plant model.
+ *  Insurance rather than a requirement: margin without it is already 8.4 dB.
+ *  The zero damping is very light, so the notch is only about 21 Hz wide and
+ *  bilinear discretisation must prewarp, or it lands near 1080 Hz and does
+ *  nothing at all while still costing cycles. */
+#define NOTCH_F0_HZ             1040.0f
+#define NOTCH_ZETA_Z            0.010f
+#define NOTCH_ZETA_P            0.20f
+
+/** Anti-windup headroom above the applied duty [duty].
+ *  The inactive integrator is capped here, not reconstructed. Bumpless
+ *  reconstruction makes the loops alternate every cycle and the cold start
+ *  stall. Swept from 0.0 to 0.5 with identical results: the ceiling is what
+ *  works, the margin is not the active ingredient. */
+#define AW_MARGIN               0.1f
+
+/* -------------------------------------------------------------------------
+ * Duty limits
+ * ---------------------------------------------------------------------- */
+
+/** Upper duty limit. Below one so the bootstrap capacitor keeps refreshing. */
+#define D_MAX                   0.90f
+
+/** Headroom above V_bus/V_pv, computed every cycle from live measurements.
+ *  Below that ratio the inductor current reverses and the unidirectional
+ *  sensors read zero, leaving the firmware blind. At the nominal MPP the
+ *  ratio is 24/48 = 0.50 against an operating duty near 0.51, so this limit
+ *  sits about one point from normal operation and is genuinely active at low
+ *  irradiance. Both integrators saturate against it, not only against D_MAX. */
+#define D_MIN_MARGIN            0.01f
+
+/* -------------------------------------------------------------------------
+ * MPPT
+ * ---------------------------------------------------------------------- */
+
+/** Perturbation step [V]. 0.39 % of Voc, inside the usual sub-1 % guidance. */
+#define MPPT_STEP_V             0.25f
+
+/** Reference limits [V]. Below the low-irradiance MPP of 35 to 38 V, and
+ *  below Voc at -20 C of 64.3 V. */
+#define V_REF_MIN_V             30.0f
+#define V_REF_MAX_V             62.0f
+
+/* -------------------------------------------------------------------------
+ * Protection
+ * ---------------------------------------------------------------------- */
+
+/** CC loop current limit [A]. */
+#define I_LIMIT_A               14.0f
+
+/** Hardware trip [A], comparator against an internal DAC. Cuts the PWM in
+ *  under a microsecond without software in the path. */
+#define I_TRIP_A                22.0f
+#define I_TRIP_V                (I_TRIP_A * I_OUT_SHUNT_OHM * I_OUT_GAIN)
+
+/** Dead time [s]. Starting point only: this is set on the bench against the
+ *  gate waveform at test points 6 and 7, never by calculation. */
+#define DEAD_TIME_S             100e-9f
+
+/** Panel-absent detection. At night the body diode of Q1 holds VIN near 23 V,
+ *  above the 18 V UVLO, so voltage alone cannot tell night from heavy cloud.
+ *  Both conditions must hold, sustained. */
+#define V_PV_ABSENT_V           30.0f
+#define I_PV_ABSENT_A           0.1f
+#define ABSENT_HOLD_S           5.0f
+
+/** Fault retry policy. Repeated tripping at high cadence is the signature of
+ *  broken hardware, and rearming into broken hardware destroys parts. */
+#define FAULT_COOLDOWN_S        0.1f
+#define FAULT_MAX_RETRIES       5
+
+/* -------------------------------------------------------------------------
+ * Thermal
+ * ---------------------------------------------------------------------- */
+
+/** NTC on the inductor. Current limit derates linearly between these, then
+ *  faults. Provisional: not yet checked against the component datasheets. */
+#define T_DERATE_START_C        90.0f
+#define T_DERATE_END_C          110.0f
+#define T_FAULT_C               110.0f
+
+#endif /* PARAMS_H */
