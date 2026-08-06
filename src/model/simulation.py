@@ -136,6 +136,10 @@ def simulate_persistence(
     )
     hours_at_floor = sum(d["hours_at_floor"] for d in per_day)
     unmet_wh = sum(d["unmet_wh"] for d in per_day)
+    closing = [d["final_soc"] for d in per_day]
+    half = len(closing) // 2
+    drain = (sum(closing[:half]) / half
+            - sum(closing[half:]) / (len(closing) - half))
 
     return {
         "initial_soc": initial_soc,
@@ -148,7 +152,8 @@ def simulate_persistence(
         "days_axis": days_axis,
         "soc_timeline": soc_timeline,
         "pv_timeline": pv_timeline,
-        "persistent": not floor_hit and soc >= first_day_end - 1e-2,
+        "drain": drain,
+        "persistent": unmet_wh <= 0.0 and drain <= 1e-2,
     }
 
 
