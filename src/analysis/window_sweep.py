@@ -42,6 +42,20 @@ def _overridden(**overrides):
             setattr(params, key, value)
 
 
+# eta_camber tracks the diffuse fraction, which is most of what separates a
+# clear year from a cloudy one: 26 per cent diffuse in 2016 against 56 in 2020.
+# Diffuse light is isotropic and reaches every cell row alike, so it carries no
+# chordwise penalty. Holding the factor at the baseline year would understate
+# the loss in exactly the years that clear the load floor. From camber_factor.
+ETA_CAMBER_BY_YEAR = {
+    2016: 0.9262,
+    2017: 0.9312,
+    2018: 0.9276,
+    2019: 0.9605,
+    2020: 0.9584,
+}
+
+
 def fetch_year(year: int) -> tuple[list[float], list[float]]:
     """Hourly GHI and air temperature for one calendar year.
 
@@ -116,7 +130,11 @@ def main() -> None:
         except Exception as exc:
             print(f"  ({year} unavailable: {exc})")
             continue
-        year_rows.append((str(year), run_window(g, t, params.SIM_START_DAY, n)))
+        with _overridden(
+            ETA_CAMBER=ETA_CAMBER_BY_YEAR.get(year, params.ETA_CAMBER)
+        ):
+            year_rows.append(
+                (str(year), run_window(g, t, params.SIM_START_DAY, n)))
 
     if year_rows:
         _print_table(f"YEAR (the weather one gets), day {params.SIM_START_DAY}",
