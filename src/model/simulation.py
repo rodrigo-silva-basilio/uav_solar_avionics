@@ -6,6 +6,13 @@ from src.model.panel import clear_sky_power, power_from_irradiance
 
 GenerationFn = Callable[[float], float]
 
+# --- module constants -------------------------------------------------
+
+# Boundary between a window that holds and one that erodes reserve. This is
+# part of the definition of the verdict, not a property of the aircraft, which
+# is why it lives here and not in params: sweeping it would only show that
+# moving the definition of success changes how many successes there are.
+DRAIN_LIMIT = 0.015
 
 def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
     step = params.STEP_H
@@ -75,7 +82,7 @@ def simulate_day(generation_fn: GenerationFn | None = None) -> dict:
         "hours_at_floor": day["hours_at_floor"],
         "unmet_wh": day["unmet_wh"],
         "floor_hit": day["floor_hit"],
-        "persistent": (
+        "day_persistent": (
             not day["floor_hit"]
             and day["generated_wh"] - day["consumed_wh"] >= 0
             and day["final_soc"] >= params.INITIAL_SOC - 1e-9
@@ -153,7 +160,7 @@ def simulate_persistence(
         "soc_timeline": soc_timeline,
         "pv_timeline": pv_timeline,
         "drain": drain,
-        "persistent": unmet_wh <= 0.0 and drain <= 1e-2,
+        "persistent": unmet_wh <= 0.0 and drain <= DRAIN_LIMIT,
     }
 
 

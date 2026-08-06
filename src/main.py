@@ -20,7 +20,7 @@ def _print_day(label: str, result: dict) -> None:
     print(f"Minimum SoC      : {s['min_soc'] * 100:6.1f} %   (floor = {params.MIN_SOC * 100:.0f}%)")
     print(f"Hours at floor   : {s['hours_at_floor']:8.1f} h")
     print(f"Energy shortfall : {_fmt_shortfall(s['unmet_wh'])}")
-    print(f"Persistent (1d)  : {s['persistent']}")
+    print(f"Persistent (1d)  : {s['day_persistent']}")
 def _print_persistence(label: str, result: dict) -> None:
     print(f"\n=== {label} ===")
     print(f"Days simulated   : {len(result['per_day'])}")
