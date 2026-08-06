@@ -204,3 +204,12 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+"""angle 0 reproduces the committed baseline (self-check). Tilted rows are an
+optimistic upper bound for two reasons, and neither is capture geometry alone.
+ETA_CAMBER is derived for a horizontal array; the cached tilted series give
+0.954 at 20 deg and 0.950 at 40 deg, so the tilted rows carry a factor that is
+half a point too generous. And harvest is not performance: 40 deg gathers
+more energy than 20 deg yet leaves more unmet and spends longer at the floor,
+because tilt shifts when the energy arrives, not only how much. A fixed tilt
+is in any case not representative of a maneuvering UAV."""
