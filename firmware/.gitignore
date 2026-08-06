@@ -1,0 +1,15 @@
+# Build artefacts
+build/
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+*.su
+
+# Toolchain and IDE
+.pio/
+cmake-build-*/
+compile_commands.json
