@@ -78,8 +78,25 @@ int main(void)
                  * longer exists. */
                 hal_precharge_bootstrap();
                 control_init(&control);
-                mppt_init(&mppt, V_REF_MAX_V);
-                v_ref = V_REF_MAX_V;
+                /* Seed the tracker from the panel rather than from a
+                 * constant. With the stage open no current flows, so m.v_pv
+                 * is the true open-circuit voltage, which V_REF_MAX_V is
+                 * not: Voc runs from 52 V at 60 degC to 64 V at -20, and the
+                 * constant is only reachable at the cold end. Seeded above
+                 * Voc the loop drives the duty to its lower limit, where
+                 * d*V_pv equals V_bus and no current flows, so the array
+                 * delivers nothing and P&O has no gradient to follow. That
+                 * is a stable equilibrium at zero output, and the HITL held
+                 * it for three simulated seconds at 25 degC.
+                 *
+                 * One step below open circuit rather than at it. At Voc the
+                 * power is zero on both sides of a perturbation, and
+                 * mppt_step reverses on a tie, so the reference would dither
+                 * across Voc without ever walking down. One step below, the
+                 * array already delivers tens of watts and the comparison
+                 * carries information. */
+                mppt_init(&mppt, m.v_pv - MPPT_STEP_V);
+                v_ref = mppt.v_ref;
                 hal_pwm_enable();
             } else if (!want && pwm_on) {
                 hal_pwm_disable();
