@@ -57,10 +57,12 @@ FRAMES_PER_SECOND = 10_000
 SUPERVISOR_EVERY = 1_000
 MPPT_EVERY = 100
 
-# Mirrors of params.h, used only to warn that a run is too short to reach the
-# peak. test_shared_constants owns the real agreement between the two files;
-# these are here so a misleadingly short run announces itself.
+# Mirrors of params.h, used only to size the settled window and to warn that
+# a run is too short to reach the peak. test_shared_constants owns the real
+# agreement between the two files; these are here so a misleadingly short run
+# announces itself.
 MPPT_STEP_V = 0.25
+V_REF_MIN_V = 30.0
 V_REF_MAX_V = 62.0
 
 
@@ -119,16 +121,31 @@ def _read_exact(stream, n: int) -> bytes | None:
 
 
 def frames_to_reach_peak(array: PvArray) -> int:
-    """How long the tracker needs just to walk from its starting reference
-    down to the peak, before any settling.
+    """How long the tracker needs to walk from its seed down to the peak.
 
-    The tracker starts at V_REF_MAX because that is where a cold start
-    begins, and steps MPPT_STEP_V once per MPPT period. A run shorter than
-    this cannot have found the peak, and a tracking figure taken from it
-    measures the walk rather than the tracking.
+    main.c seeds the tracker one step below the panel voltage measured with
+    the stage still open, which is the true open-circuit voltage, and then
+    steps MPPT_STEP_V once per MPPT period. So the distance is Voc - V_mpp,
+    both of which move with irradiance and temperature: at 1000 W/m2 it runs
+    from 7.2 V at -20 degC to 8.5 V at 60.
+
+    An earlier version used V_REF_MAX_V as the start, which was true of the
+    firmware before the seed was fixed. It overstated the walk by half at
+    25 degC, and a settled window that starts too late is as misleading as
+    one that starts too early: it hides whatever the converter does in
+    between.
+
+    This is an upper bound rather than an estimate. Measured against nine
+    runs across the envelope it sits one to two tracker steps beyond the
+    frame where the array first reaches 0.1 per cent of its peak, because
+    the top of the P-V curve is flat enough to be within tolerance before
+    the reference arrives exactly. Erring long by two steps is the right
+    direction for a window meant to exclude the transient.
     """
+    voc = array.voltage(0.0)
+    seed = min(max(voc - MPPT_STEP_V, V_REF_MIN_V), V_REF_MAX_V)
     v_mpp = array.maximum_power()[1]
-    steps = max(0.0, (V_REF_MAX_V - v_mpp) / MPPT_STEP_V)
+    steps = max(0.0, (seed - v_mpp) / MPPT_STEP_V)
     return int(steps * MPPT_EVERY)
 
 
@@ -341,7 +358,7 @@ def main() -> int:
           f"{args.frames // SUPERVISOR_EVERY} supervisor calls)")
     if args.frames < needed:
         print(f"  [!] the tracker needs about {needed} frames to walk from "
-              f"{V_REF_MAX_V:.0f} V down to the peak.")
+              f"its seed near {probe.voltage(0.0):.1f} V down to the peak.")
         print("      This run stops before it gets there, so the tracking "
               "figure will measure the walk.")
     print()
