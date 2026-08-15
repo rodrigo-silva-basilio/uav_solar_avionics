@@ -33,9 +33,22 @@ float mppt_step(mppt_state_t *s, float p_now)
 
     /* Keep going while power improves, reverse when it does not. Equality
      * reverses too: on a flat curve the reference then dithers around the
-     * maximum rather than drifting off it. */
-    if (p_now <= s->p_prev) {
-        s->direction = -s->direction;
+     * maximum rather than drifting off it.
+     *
+     * Except where there is no power at all. Near the peak a tie means the
+     * maximum is here; with the array delivering nothing it means the
+     * comparison carries no information, and reversing on it makes the
+     * reference alternate between two points instead of walking. That is a
+     * trap at open circuit, where the lower duty limit holds d*V_pv at V_bus
+     * and no current flows: the HITL held it for 5131 frames, and the frame
+     * it escaped on moved from 6054 to 2727 for a 0.1 % change in
+     * irradiance, which is rounding rather than physics. Keeping the
+     * direction lets the walk downwards that mppt_init intends actually
+     * happen. */
+    if (p_now > P_ZERO_W || s->p_prev > P_ZERO_W) {
+        if (p_now <= s->p_prev) {
+            s->direction = -s->direction;
+        }
     }
 
     s->v_ref = clampf(s->v_ref + s->direction * MPPT_STEP_V,

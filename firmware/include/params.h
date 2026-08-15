@@ -76,6 +76,25 @@
 #define I_OUT_GAIN              50.0f
 #define I_OUT_SCALE             (1.0f / (I_OUT_SHUNT_OHM * I_OUT_GAIN))
 
+/** ADC reference and resolution. Both were implicit in the full-scale
+ *  figures quoted above and in nothing else, which is how a value the
+ *  conclusions depend on ends up in prose rather than in code. The G474 runs
+ *  its ADCs at 12 bits, and VREF+ comes from VDDA on the Nucleo through a
+ *  solder bridge; the board must supply the same 3.3 V or every scale above
+ *  is wrong. */
+#define ADC_VREF_V              3.3f
+#define ADC_COUNTS              4096.0f
+#define ADC_LSB_V               (ADC_VREF_V / ADC_COUNTS)
+
+/** Below this the array is not delivering anything a measurement could
+ *  resolve, so a difference between two such readings carries no gradient.
+ *  One current LSB is 3.2 mA; at the panel voltages this converter works at
+ *  that is of order 0.15 W, and two LSB gives margin without approaching any
+ *  power the tracker should be chasing. Derived, not chosen: the alternative
+ *  is a threshold picked by eye, which is the failure this file has already
+ *  been bitten by twice. */
+#define P_ZERO_W                (2.0f * ADC_LSB_V * I_PV_SCALE * VBUS_V)
+
 /* -------------------------------------------------------------------------
  * Control gains
  * ---------------------------------------------------------------------- */
