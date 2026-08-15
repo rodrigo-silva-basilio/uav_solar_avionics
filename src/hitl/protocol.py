@@ -20,7 +20,8 @@ MAGIC_FROM_MCU = 0xA5A5
 
 # Little endian, packed. Matches __attribute__((packed)) on Cortex-M and x86.
 RX_FORMAT = "<HH5fH"    # magic, seq, five measurements, crc
-TX_FORMAT = "<HHfBBHH"  # magic, seq, duty, phase, flags, isr_cycles, crc
+TX_FORMAT = "<HHfffBBHH"  # magic, seq, duty, v_ref, i_limit, phase,
+                         # flags, isr_cycles, crc
 
 RX_SIZE = struct.calcsize(RX_FORMAT)
 TX_SIZE = struct.calcsize(TX_FORMAT)
@@ -58,6 +59,8 @@ def pack_measurements(seq: int, v_pv: float, i_pv: float, v_bus: float,
 class Reply:
     seq: int
     duty: float
+    v_ref: float
+    i_limit: float
     phase: int
     flags: int
     isr_cycles: int
@@ -79,9 +82,10 @@ def unpack_reply(raw: bytes) -> Reply:
     """Parse a reply frame, raising if it is not intact."""
     if len(raw) != TX_SIZE:
         raise ValueError(f"reply is {len(raw)} bytes, expected {TX_SIZE}")
-    magic, seq, duty, phase, flags, isr, crc = struct.unpack(TX_FORMAT, raw)
+    (magic, seq, duty, v_ref, i_limit, phase, flags, isr,
+     crc) = struct.unpack(TX_FORMAT, raw)
     if magic != MAGIC_FROM_MCU:
         raise ValueError(f"bad magic {magic:#06x}")
     if crc != crc16(raw[:-2]):
         raise ValueError("bad checksum")
-    return Reply(seq, duty, phase, flags, isr)
+    return Reply(seq, duty, v_ref, i_limit, phase, flags, isr)

@@ -166,11 +166,14 @@ void hal_write_duty(float d)
 }
 
 /** Annotate the reply. Called before hal_write_duty; ignored on the board. */
-void hitl_set_status(uint8_t phase, uint8_t flags, uint16_t isr_cycles)
+void hitl_set_status(uint8_t phase, uint8_t flags, uint16_t isr_cycles,
+                     float v_ref, float i_limit)
 {
     g_tx.phase = phase;
     g_tx.flags = flags;
     g_tx.isr_cycles = isr_cycles;
+    g_tx.v_ref = v_ref;
+    g_tx.i_limit = i_limit;
 }
 
 void hal_pwm_enable(void) { g_pwm_enabled = true; }

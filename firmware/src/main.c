@@ -22,7 +22,8 @@
                                      + 0.5f))
 
 /* Defined by hal_hitl.c only. Weak so a board build links without it. */
-void hitl_set_status(uint8_t phase, uint8_t flags, uint16_t isr_cycles)
+void hitl_set_status(uint8_t phase, uint8_t flags, uint16_t isr_cycles,
+                     float v_ref, float i_limit)
     __attribute__((weak));
 
 static uint8_t status_flags(const control_state_t *c,
@@ -116,7 +117,8 @@ int main(void)
 
         if (hitl_set_status) {
             hitl_set_status((uint8_t)supervisor.phase,
-                            status_flags(&control, &supervisor), 0);
+                            status_flags(&control, &supervisor), 0,
+                            v_ref, supervisor.i_limit);
         }
         hal_write_duty(duty);
     }
