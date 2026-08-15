@@ -65,6 +65,13 @@ typedef struct __attribute__((packed)) {
  * broken sensor is invisible from the PC: the log shows a converter running
  * at full limit and nothing to say the thermal protection is not watching. */
 #define HITL_FLAG_T_SENSOR_BAD  (1u << 5)
+/* Whether the stage is switching at all. The duty on the wire is forced to
+ * zero when it is not, and zero duty is not the same physical state as an
+ * open stage: with both switches off there is no path for inductor current,
+ * whereas zero duty means the low side conducts for the whole period. A
+ * model told only the duty drives the inductor to hundreds of amps in
+ * reverse during the frames before the supervisor starts. */
+#define HITL_FLAG_PWM_ON        (1u << 6)
 
 /**
  * @brief CRC-16/CCITT-FALSE over a byte range.

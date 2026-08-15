@@ -75,6 +75,9 @@ class Plant:
     def __post_init__(self) -> None:
         if self.v_pv == 0.0:
             self.v_pv = self.array.voltage(0.0)
+        # Stage state, set by step(). True by default so anything that
+        # integrates without saying otherwise gets the switching converter.
+        self._pwm_on = True
 
     # -- thermal ------------------------------------------------------------
     # Inductor rise from the datasheet point: 50 K at the 19.3 A rated
@@ -127,8 +130,27 @@ class Plant:
         cannot be exercised here. It belongs on the board.
         """
         p = self.params
-        di = (duty * v_pv - v_bus - p.r_l_ohm * i_l) / p.l_h
-        dv_pv = (self.array.current(v_pv) - duty * i_l) / p.c_in_f
+        if self._pwm_on:
+            di = (duty * v_pv - v_bus - p.r_l_ohm * i_l) / p.l_h
+            dv_pv = (self.array.current(v_pv) - duty * i_l) / p.c_in_f
+        else:
+            # Both switches open, which is not the same circuit as zero duty
+            # and cannot be inferred from it: zero duty has the low side
+            # conducting for the whole period and drives the inductor to
+            # hundreds of amps in reverse, while an open stage offers the
+            # current no path at all.
+            #
+            # This is the one place the low-side body diode has to be
+            # represented, and it is tractable here for the reason it was not
+            # in the switching case: the stage state arrives on the wire from
+            # supervisor_wants_pwm rather than being guessed from the sign of
+            # a current. Any current still flowing freewheels through that
+            # diode and decays; below zero the diode blocks, so it does not
+            # reverse. Nothing draws from the input capacitor, so the array
+            # charges it up to open circuit.
+            di = ((-v_bus - p.v_f_body_v - p.r_l_ohm * i_l) / p.l_h
+                  if i_l > 0.0 else 0.0)
+            dv_pv = self.array.current(v_pv) / p.c_in_f
         dv_bus = (i_l - self._load_current(v_bus)) / p.c_out_f
         return di, dv_pv, dv_bus
 
@@ -145,11 +167,22 @@ class Plant:
         self.v_pv += dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
         self.v_bus += dt / 6 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2])
 
-    def step(self, duty: float) -> None:
-        """Advance one control period at the given duty."""
+    def step(self, duty: float, pwm_on: bool = True) -> None:
+        """Advance one control period at the given duty.
+
+        `pwm_on` is the state of the output stage, which the duty does not
+        carry: the firmware reports zero duty whenever the stage is open, and
+        the two are different circuits. Defaults to True so every existing
+        check describes the same converter it always did.
+        """
+        self._pwm_on = pwm_on
         dt = self.dt_s / self.substeps
         for _ in range(self.substeps):
             self._rk4(duty, dt)
+            if not pwm_on:
+                # RK4 stages can carry the state a little past zero even
+                # though the derivative is held there. The diode blocks.
+                self.i_l = max(self.i_l, 0.0)
             self._thermal_step(dt)
 
     # -- what the firmware sees ---------------------------------------------
