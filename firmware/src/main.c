@@ -32,6 +32,7 @@ static uint8_t status_flags(const control_state_t *c,
     if (c->cc_active)                { f |= HITL_FLAG_CC_ACTIVE; }
     if (s->phase == SUP_FAULT)       { f |= HITL_FLAG_FAULT; }
     if (s->latched)                  { f |= HITL_FLAG_LATCHED; }
+    if (s->t_sensor_bad)             { f |= HITL_FLAG_T_SENSOR_BAD; }
     /* Whether the applied duty is sitting on a limit rather than where the
      * loop wanted it. Without this a trace of constant duty cannot be told
      * apart from a loop that is satisfied, and on a cold start the lower

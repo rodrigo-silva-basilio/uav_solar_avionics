@@ -37,6 +37,7 @@ typedef struct {
     uint32_t retries;          /**< Fault rearm attempts, reset on success */
     bool     latched;          /**< Retry budget spent; reset required */
     float    i_limit;          /**< Current limit for the control law [A] */
+    bool     t_sensor_bad;     /**< Reading outside the plausibility band */
 } supervisor_state_t;
 
 void supervisor_init(supervisor_state_t *s);

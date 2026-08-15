@@ -195,6 +195,33 @@ static void test_overtemperature_stops_the_stage(void)
     check(!supervisor_wants_pwm(&s), "and disables the stage");
 }
 
+/* A short reads as 630 degC and an open trace as -95. Neither is a
+ * temperature: the limit must stay nominal and the flag must rise. */
+static void test_broken_sensor_does_not_fault(void)
+{
+    supervisor_state_t s;
+    hal_meas_t m = sunlit();
+
+    printf("sensor plausibility\n");
+    supervisor_init(&s);
+    run(&s, &m, false, true, 5);
+
+    hal_meas_t shorted = m;
+    shorted.t_ind = 630.0f;
+    run(&s, &shorted, false, true, 5);
+    check(s.phase == SUP_RUNNING, "a shorted sensor does not stop the stage");
+    check(s.t_sensor_bad, "and is flagged");
+    check(s.i_limit == I_LIMIT_A, "with the limit left at nominal");
+
+    hal_meas_t open = m;
+    open.t_ind = -95.0f;
+    run(&s, &open, false, true, 5);
+    check(s.t_sensor_bad, "an open trace is flagged too");
+
+    run(&s, &m, false, true, 5);
+    check(!s.t_sensor_bad, "and the flag clears when the reading returns");
+}
+
 int main(void)
 {
     test_starts_stopped_and_needs_a_panel();
@@ -204,6 +231,7 @@ int main(void)
     test_retry_budget_resets_after_a_clean_start();
     test_thermal_derating();
     test_overtemperature_stops_the_stage();
+    test_broken_sensor_does_not_fault();
 
     printf("\n%s\n", failures ? "FAILURES PRESENT" : "all checks passed");
     return failures != 0;

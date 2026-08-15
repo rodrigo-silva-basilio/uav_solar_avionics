@@ -60,6 +60,11 @@ typedef struct __attribute__((packed)) {
 #define HITL_FLAG_LATCHED    (1u << 2)
 #define HITL_FLAG_AT_D_MIN   (1u << 3)
 #define HITL_FLAG_AT_D_MAX   (1u << 4)
+/* The inductor temperature reading is outside the plausibility band, so the
+ * limit is held at nominal rather than derated. Without this on the wire a
+ * broken sensor is invisible from the PC: the log shows a converter running
+ * at full limit and nothing to say the thermal protection is not watching. */
+#define HITL_FLAG_T_SENSOR_BAD  (1u << 5)
 
 /**
  * @brief CRC-16/CCITT-FALSE over a byte range.
