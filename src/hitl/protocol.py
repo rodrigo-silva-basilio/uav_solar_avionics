@@ -30,6 +30,8 @@ FLAG_FAULT = 1 << 1
 FLAG_LATCHED = 1 << 2
 FLAG_AT_D_MIN = 1 << 3
 FLAG_AT_D_MAX = 1 << 4
+FLAG_T_SENSOR_BAD = 1 << 5
+FLAG_PWM_ON = 1 << 6
 
 PHASE_NAMES = {0: "stop", 1: "precharge", 2: "running", 3: "fault"}
 
@@ -67,7 +69,9 @@ class Reply:
     def flag_names(self) -> list[str]:
         names = [("cc", FLAG_CC_ACTIVE), ("fault", FLAG_FAULT),
                  ("latched", FLAG_LATCHED), ("at_d_min", FLAG_AT_D_MIN),
-                 ("at_d_max", FLAG_AT_D_MAX)]
+                 ("at_d_max", FLAG_AT_D_MAX),
+                 ("t_sensor_bad", FLAG_T_SENSOR_BAD),
+                 ("pwm_on", FLAG_PWM_ON)]
         return [n for n, bit in names if self.flags & bit]
 
 
