@@ -1,0 +1,349 @@
+"""Close the control loop between the plant model and the real firmware.
+
+The firmware binary runs as a subprocess and speaks the frame protocol over
+stdin and stdout. Each frame is one control period: the model sends what the
+sensors would report, the firmware answers with a duty and its state, and the
+model integrates forward. Nothing runs free, so a run costs frames rather
+than seconds.
+
+    python -m src.hitl.run_hitl --frames 30000 --irradiance 1000
+
+Why this is not test_protocol with a loop around it. That module sends every
+frame at once and reads the replies afterwards, which is only valid when the
+stimulus does not depend on the reply. Here it does: the duty coming back
+determines the next measurement. So the exchange is lock step, one frame at a
+time, and that brings a failure mode of its own. If both sides wait for each
+other nothing moves and the run hangs forever, which is why every write is
+flushed, every read asks for exactly TX_SIZE bytes, and an empty read is
+treated as the firmware having exited rather than as a short read.
+
+The stage state travels on the wire, and it has to. The firmware reports zero
+duty whenever the stage is open, but zero duty and an open stage are
+different circuits: zero duty has the low side conducting for the whole
+period, while an open stage offers the inductor current no path at all. A
+model given only the duty integrates the first when it should integrate the
+second, and drives the inductor to hundreds of amps in reverse during the
+frames before the supervisor starts. Deriving the stage state in Python from
+the phase would duplicate supervisor_wants_pwm, so the firmware sends it.
+
+Two currents are logged, and the difference between them matters. The
+firmware sees i_out clamped at zero, because the shunt amplifier on the board
+cannot report a reversed current. The plant knows the true i_L. In normal
+operation they agree; where they diverge the converter has left the region
+the model is valid in.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from src.hitl.hitl_plant import Plant, PlantParams
+from src.hitl.protocol import (FLAG_PWM_ON, TX_SIZE, pack_measurements,
+                               unpack_reply)
+from src.hitl.pv_source import PvArray
+
+BINARY = Path("/tmp/pdu_hitl")
+
+# The control period is 100 us, so one simulated second is ten thousand
+# frames. The supervisor runs at 10 Hz and therefore acts once per thousand,
+# and the tracker at 100 Hz once per hundred. Everything here is dimensioned
+# in frames because there is no wall clock in lock step.
+FRAMES_PER_SECOND = 10_000
+SUPERVISOR_EVERY = 1_000
+MPPT_EVERY = 100
+
+# Mirrors of params.h, used only to warn that a run is too short to reach the
+# peak. test_shared_constants owns the real agreement between the two files;
+# these are here so a misleadingly short run announces itself.
+MPPT_STEP_V = 0.25
+V_REF_MAX_V = 62.0
+
+
+@dataclass
+class Sample:
+    """One control period, as both sides saw it."""
+
+    frame: int
+    t_s: float
+    duty: float
+    pwm_on: bool
+    v_pv: float
+    i_pv: float
+    v_bus: float
+    i_out_sensor: float
+    i_l_true: float
+    t_ind_c: float
+    irradiance: float
+    p_array_w: float
+    p_available_w: float
+    phase: str
+    flags: str
+    isr_cycles: int
+
+
+class MaxPowerCache:
+    """array.maximum_power costs a twenty thousand point sweep, and the
+    answer only changes when irradiance or temperature does. Recomputing it
+    every frame would dominate the run time."""
+
+    def __init__(self, array: PvArray) -> None:
+        self._array = array
+        self._key: tuple[float, float] | None = None
+        self._value: float = 0.0
+
+    def get(self) -> float:
+        key = (self._array.irradiance, self._array.temperature_c)
+        if key != self._key:
+            self._value = self._array.maximum_power()[0]
+            self._key = key
+        return self._value
+
+
+def _read_exact(stream, n: int) -> bytes | None:
+    """Reads on a pipe come back short whenever the writer has not finished.
+    Returns None at end of file, which here means the firmware has died."""
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = stream.read(n - len(buf))
+        if not chunk:
+            return None
+        buf += chunk
+    return bytes(buf)
+
+
+def frames_to_reach_peak(array: PvArray) -> int:
+    """How long the tracker needs just to walk from its starting reference
+    down to the peak, before any settling.
+
+    The tracker starts at V_REF_MAX because that is where a cold start
+    begins, and steps MPPT_STEP_V once per MPPT period. A run shorter than
+    this cannot have found the peak, and a tracking figure taken from it
+    measures the walk rather than the tracking.
+    """
+    v_mpp = array.maximum_power()[1]
+    steps = max(0.0, (V_REF_MAX_V - v_mpp) / MPPT_STEP_V)
+    return int(steps * MPPT_EVERY)
+
+
+def run(frames: int,
+        irradiance: float,
+        temperature_c: float,
+        ambient_c: float,
+        scenario=None,
+        progress: bool = True) -> list[Sample]:
+    """Exchange `frames` frames with the firmware and return the log.
+
+    `scenario` is called once per frame as scenario(frame, array, plant) and
+    may move irradiance or temperature. It is the hook the stimulus matrix
+    will use; leaving it None gives a constant condition run.
+    """
+    if not BINARY.exists():
+        raise SystemExit(f"{BINARY} not built. Run: make -C firmware")
+
+    array = PvArray(irradiance=irradiance, temperature_c=temperature_c)
+    plant = Plant(array=array, params=PlantParams(), t_ambient_c=ambient_c)
+    plant.t_ind_c = ambient_c
+    peak = MaxPowerCache(array)
+
+    stderr_path = Path("logs/firmware_stderr.txt")
+    stderr_path.parent.mkdir(exist_ok=True)
+
+    log: list[Sample] = []
+    started = time.monotonic()
+
+    # stderr goes to a file rather than a pipe on purpose: the firmware writes
+    # diagnostics there, and a pipe nobody drains fills up and deadlocks the
+    # writer as surely as a missing flush would.
+    with open(stderr_path, "wb") as errf, \
+            subprocess.Popen([str(BINARY)],
+                             stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE,
+                             stderr=errf,
+                             bufsize=0) as proc:
+        try:
+            for n in range(frames):
+                if scenario is not None:
+                    scenario(n, array, plant)
+
+                v_pv, i_pv, v_bus, i_out, t_ind = plant.measurements()
+                proc.stdin.write(
+                    pack_measurements(n & 0xFFFF, v_pv, i_pv, v_bus,
+                                      i_out, t_ind))
+                proc.stdin.flush()
+
+                raw = _read_exact(proc.stdout, TX_SIZE)
+                if raw is None:
+                    raise SystemExit(
+                        f"firmware exited after {n} frames. "
+                        f"See {stderr_path}.")
+                reply = unpack_reply(raw)
+                if reply.seq != (n & 0xFFFF):
+                    raise SystemExit(
+                        f"frame {n}: firmware answered seq {reply.seq}. "
+                        "The two sides are no longer in step.")
+
+                pwm_on = bool(reply.flags & FLAG_PWM_ON)
+
+                log.append(Sample(
+                    frame=n,
+                    t_s=n / FRAMES_PER_SECOND,
+                    duty=reply.duty,
+                    pwm_on=pwm_on,
+                    v_pv=plant.v_pv,
+                    i_pv=i_pv,
+                    v_bus=plant.v_bus,
+                    i_out_sensor=i_out,
+                    i_l_true=plant.i_l,
+                    t_ind_c=plant.t_ind_c,
+                    irradiance=array.irradiance,
+                    p_array_w=plant.array_power_w,
+                    p_available_w=peak.get(),
+                    phase=reply.phase_name,
+                    flags="|".join(reply.flag_names()),
+                    isr_cycles=getattr(reply, "isr_cycles", 0),
+                ))
+
+                plant.step(reply.duty, pwm_on=pwm_on)
+
+                if progress and frames >= 10_000 and n % (frames // 10) == 0:
+                    pct = 100 * n // frames
+                    print(f"  {pct:>3}%  {n:>7} frames  "
+                          f"{time.monotonic() - started:5.1f} s",
+                          file=sys.stderr)
+        finally:
+            if proc.poll() is None:
+                proc.stdin.close()
+                proc.terminate()
+                proc.wait(timeout=5)
+
+    return log
+
+
+def tracking_efficiency(log: list[Sample], skip: int = 0) -> float:
+    """Energy captured over energy available, by frame count.
+
+    `skip` drops the opening transient. While the stage is off, and while the
+    tracker is still walking down from its starting reference, the converter
+    is genuinely away from the peak, and counting that against the tracker
+    measures startup rather than tracking. Both figures are reported because
+    they answer different questions.
+    """
+    window = log[skip:]
+    if not window:
+        return 0.0
+    available = sum(s.p_available_w for s in window)
+    if available <= 0.0:
+        return 0.0
+    return sum(s.p_array_w for s in window) / available
+
+
+def summarise(log: list[Sample], settled_from: int | None = None) -> None:
+    if settled_from is None:
+        settled_from = len(log) // 2
+    settled_from = min(settled_from, len(log) - 1)
+
+    reversed_frames = [s for s in log if s.i_l_true < -0.01]
+    phases: list[str] = []
+    for s in log:
+        if not phases or phases[-1] != s.phase:
+            phases.append(s.phase)
+    running = [s for s in log if s.pwm_on]
+
+    print()
+    print(f"  frames            {len(log)}  "
+          f"({len(log) / FRAMES_PER_SECOND:.3f} s simulated)")
+    print(f"  phases seen       {' -> '.join(phases)}")
+    print(f"  stage on from     "
+          f"{running[0].frame if running else 'never'}")
+    print(f"  final phase       {log[-1].phase}")
+    print(f"  final duty        {log[-1].duty:.4f}")
+    print(f"  final V_pv        {log[-1].v_pv:.2f} V")
+    print(f"  final i_L         {log[-1].i_l_true:.2f} A")
+    print(f"  final T_ind       {log[-1].t_ind_c:.1f} C")
+    print(f"  peak i_L          {max(s.i_l_true for s in log):.2f} A")
+    print(f"  final power       {log[-1].p_array_w:.1f} W of "
+          f"{log[-1].p_available_w:.1f} W available")
+    print(f"  tracking eta      {100 * tracking_efficiency(log):.2f}% overall")
+    print(f"                    "
+          f"{100 * tracking_efficiency(log, settled_from):.2f}% from frame "
+          f"{settled_from}")
+
+    if reversed_frames:
+        # While switching, the plant has no body diodes, so anything below
+        # zero is outside the region it models. A statement about validity,
+        # not a fault.
+        worst = min(s.i_l_true for s in reversed_frames)
+        print(f"  [!] inductor current went negative on "
+              f"{len(reversed_frames)} frames, minimum {worst:.2f} A.")
+        print("      Outside the region the plant models.")
+
+    flagged = sorted({f for s in log for f in s.flags.split("|") if f})
+    print(f"  flags seen        {', '.join(flagged) if flagged else 'none'}")
+
+
+def write_csv(log: list[Sample], path: Path) -> None:
+    path.parent.mkdir(exist_ok=True)
+    with open(path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["frame", "t_s", "duty", "pwm_on", "v_pv", "i_pv",
+                         "v_bus", "i_out_sensor", "i_l_true", "t_ind_c",
+                         "irradiance", "p_array_w", "p_available_w", "phase",
+                         "flags", "isr_cycles"])
+        for s in log:
+            writer.writerow([s.frame, f"{s.t_s:.6f}", f"{s.duty:.6f}",
+                             int(s.pwm_on), f"{s.v_pv:.4f}", f"{s.i_pv:.4f}",
+                             f"{s.v_bus:.4f}", f"{s.i_out_sensor:.4f}",
+                             f"{s.i_l_true:.4f}", f"{s.t_ind_c:.3f}",
+                             f"{s.irradiance:.1f}", f"{s.p_array_w:.4f}",
+                             f"{s.p_available_w:.4f}", s.phase, s.flags,
+                             s.isr_cycles])
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--frames", type=int, default=30_000,
+                   help="control periods to run; 10000 is one second")
+    p.add_argument("--irradiance", type=float, default=1000.0, help="W/m2")
+    p.add_argument("--temperature", type=float, default=25.0,
+                   help="cell temperature, degC")
+    p.add_argument("--ambient", type=float, default=25.0,
+                   help="ambient for the inductor thermal model, degC")
+    p.add_argument("--csv", type=Path, default=Path("logs/hitl_run.csv"))
+    args = p.parse_args()
+
+    probe = PvArray(irradiance=args.irradiance,
+                    temperature_c=args.temperature)
+    p_peak, v_peak = probe.maximum_power()
+    walk = frames_to_reach_peak(probe)
+    # The stage is off until the supervisor first runs, and the tracker only
+    # starts walking after that.
+    needed = SUPERVISOR_EVERY + walk
+
+    print(f"binary   {BINARY}")
+    print(f"stimulus {args.irradiance:.0f} W/m2, cell {args.temperature:.0f} C,"
+          f" ambient {args.ambient:.0f} C")
+    print(f"peak     {p_peak:.1f} W at {v_peak:.2f} V")
+    print(f"length   {args.frames} frames "
+          f"({args.frames / FRAMES_PER_SECOND:.3f} s, "
+          f"{args.frames // SUPERVISOR_EVERY} supervisor calls)")
+    if args.frames < needed:
+        print(f"  [!] the tracker needs about {needed} frames to walk from "
+              f"{V_REF_MAX_V:.0f} V down to the peak.")
+        print("      This run stops before it gets there, so the tracking "
+              "figure will measure the walk.")
+    print()
+
+    log = run(args.frames, args.irradiance, args.temperature, args.ambient)
+    summarise(log, settled_from=needed)
+    write_csv(log, args.csv)
+    print(f"\n  log written to {args.csv}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
