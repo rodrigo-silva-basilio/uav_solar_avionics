@@ -120,13 +120,27 @@
 /** Upper duty limit. Below one so the bootstrap capacitor keeps refreshing. */
 #define D_MAX                   0.90f
 
-/** Headroom above V_bus/V_pv, computed every cycle from live measurements.
- *  Below that ratio the inductor current reverses and the unidirectional
- *  sensors read zero, leaving the firmware blind. At the nominal MPP the
- *  ratio is 24/48 = 0.50 against an operating duty near 0.51, so this limit
- *  sits about one point from normal operation and is genuinely active at low
- *  irradiance. Both integrators saturate against it, not only against D_MAX. */
-#define D_MIN_MARGIN            0.01f
+/** Headroom above V_bus/V_pv. Zero, and that is the correct value rather
+ *  than a compromise: the limit exists to stop the duty falling below the
+ *  point of zero inductor current, not to command any current of its own.
+ *
+ *  A margin of m commands a steady-state current of m*V_pv/R_L, so the old
+ *  value of 0.01 asked for 20.8 A at the nominal operating point and 27.7 A
+ *  near open circuit, past both the 14 A loop limit and the 22 A hardware
+ *  trip. Worse, d_min depends on V_pv and raising duty lowers V_pv, so the
+ *  limit fed itself: cold start ran away to D_MAX and settled at 59 per cent
+ *  of available power, at every irradiance and every value of KI_CC. Once
+ *  d_min passes D_MAX the clamp saturates and the current reverses, which is
+ *  what the limit existed to prevent: a step from 1000 to 100 W/m2 produced
+ *  -4.7 A.
+ *
+ *  A fixed non-zero margin cannot work. It must exceed measurement noise and
+ *  stay below R_L*i_L,MPP/V_pv, and at 100 W/m2 that upper bound is 1.5 ADC
+ *  counts. The interval is empty.
+ *
+ *  See docs/cold_start_analysis.md and tools/cold_start.py.
+ */
+#define D_MIN_MARGIN            0.0f
 
 /* -------------------------------------------------------------------------
  * MPPT
@@ -165,7 +179,7 @@
 
 /** Fault retry policy. Repeated tripping at high cadence is the signature of
  *  broken hardware, and rearming into broken hardware destroys parts. */
-#define FAULT_COOLDOWN_S        0.1f
+#define FAULT_COOLDOWN_S        0.5f
 #define FAULT_MAX_RETRIES       5
 
 /* -------------------------------------------------------------------------
@@ -177,5 +191,21 @@
 #define T_DERATE_START_C        90.0f
 #define T_DERATE_END_C          110.0f
 #define T_FAULT_C               110.0f
+
+/** NTC readings outside this band mean the sensor is broken, not that the
+ *  inductor is at that temperature. A short reads as 630 degC and a broken
+ *  trace as -95 degC, so faulting on the raw value would let a cold joint
+ *  latch the converter off while an open trace disabled the protection in
+ *  silence. Both are plausible on a part glued to an inductor that vibrates.
+ *
+ *  Outside the band the limit stays at nominal and a flag is raised, rather
+ *  than derating. At 14 A the inductor rises 26 K, so even a sealed fuselage
+ *  in the sun at 60 degC ambient leaves 29 K of margin to the 125 degC
+ *  datasheet limit: the design does not overheat at its rated current, and
+ *  the sensor guards against abnormal conditions rather than normal ones.
+ *  Derating on a sensor failure would spend real energy protecting against
+ *  something that cannot happen. */
+#define T_SENSOR_MIN_C          -40.0f
+#define T_SENSOR_MAX_C          150.0f
 
 #endif /* PARAMS_H */

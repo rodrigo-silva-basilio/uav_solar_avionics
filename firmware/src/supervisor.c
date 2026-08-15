@@ -52,6 +52,7 @@ void supervisor_init(supervisor_state_t *s)
     s->retries = 0;
     s->latched = false;
     s->i_limit = I_LIMIT_A;
+    s->t_sensor_bad = false;
 }
 
 bool supervisor_wants_pwm(const supervisor_state_t *s)
@@ -65,13 +66,15 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
     s->ticks_in_phase++;
 
     s->absent_ticks = panel_absent(m) ? s->absent_ticks + 1 : 0;
-    s->i_limit = supervisor_derated_limit(m->t_ind);
+    /* A broken sensor is not a hot inductor. See T_SENSOR_MIN_C. */
+    s->t_sensor_bad = !(m->t_ind > T_SENSOR_MIN_C && m->t_ind < T_SENSOR_MAX_C);
+    s->i_limit = s->t_sensor_bad ? I_LIMIT_A
+                                 : supervisor_derated_limit(m->t_ind);
 
     /* Overtemperature is a fault in its own right, not merely a derate to
      * zero: at zero limit the loop would sit there indefinitely with the
      * stage still switching. */
-    const bool too_hot = m->t_ind >= T_FAULT_C;
-
+    const bool too_hot = !s->t_sensor_bad && m->t_ind >= T_FAULT_C;
     if ((fault || too_hot) && s->phase != SUP_FAULT) {
         enter(s, SUP_FAULT);
         return;
