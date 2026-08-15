@@ -71,6 +71,8 @@ class Sample:
     frame: int
     t_s: float
     duty: float
+    v_ref: float
+    i_limit: float
     pwm_on: bool
     v_pv: float
     i_pv: float
@@ -193,6 +195,8 @@ def run(frames: int,
                     frame=n,
                     t_s=n / FRAMES_PER_SECOND,
                     duty=reply.duty,
+                    v_ref=reply.v_ref,
+                    i_limit=reply.i_limit,
                     pwm_on=pwm_on,
                     v_pv=plant.v_pv,
                     i_pv=i_pv,
@@ -262,6 +266,8 @@ def summarise(log: list[Sample], settled_from: int | None = None) -> None:
           f"{running[0].frame if running else 'never'}")
     print(f"  final phase       {log[-1].phase}")
     print(f"  final duty        {log[-1].duty:.4f}")
+    print(f"  final v_ref       {log[-1].v_ref:.2f} V")
+    print(f"  final i_limit     {log[-1].i_limit:.2f} A")
     print(f"  final V_pv        {log[-1].v_pv:.2f} V")
     print(f"  final i_L         {log[-1].i_l_true:.2f} A")
     print(f"  final T_ind       {log[-1].t_ind_c:.1f} C")
@@ -290,12 +296,14 @@ def write_csv(log: list[Sample], path: Path) -> None:
     path.parent.mkdir(exist_ok=True)
     with open(path, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["frame", "t_s", "duty", "pwm_on", "v_pv", "i_pv",
+        writer.writerow(["frame", "t_s", "duty", "v_ref", "i_limit",
+                         "pwm_on", "v_pv", "i_pv",
                          "v_bus", "i_out_sensor", "i_l_true", "t_ind_c",
                          "irradiance", "p_array_w", "p_available_w", "phase",
                          "flags", "isr_cycles"])
         for s in log:
             writer.writerow([s.frame, f"{s.t_s:.6f}", f"{s.duty:.6f}",
+                             f"{s.v_ref:.4f}", f"{s.i_limit:.4f}",
                              int(s.pwm_on), f"{s.v_pv:.4f}", f"{s.i_pv:.4f}",
                              f"{s.v_bus:.4f}", f"{s.i_out_sensor:.4f}",
                              f"{s.i_l_true:.4f}", f"{s.t_ind_c:.3f}",

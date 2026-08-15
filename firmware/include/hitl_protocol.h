@@ -49,6 +49,14 @@ typedef struct __attribute__((packed)) {
     uint16_t magic;
     uint16_t seq;     /**< Echoes the frame being answered */
     float    duty;
+    /* The two inputs to control_step that the plant does not already know.
+     * Without them the reference has to be inferred from the voltage the
+     * plant settles at, which only works once the loop has authority: while
+     * the duty sits on a limit the reference can move without the panel
+     * following it, and the two readings diverge exactly when a run is most
+     * in need of explaining. */
+    float    v_ref;   /**< Panel voltage reference the loop was given [V] */
+    float    i_limit; /**< Current limit after derating [A] */
     uint8_t  phase;   /**< supervisor_phase_t */
     uint8_t  flags;   /**< See HITL_FLAG_* below */
     uint16_t isr_cycles; /**< Control step duration, saturating */
