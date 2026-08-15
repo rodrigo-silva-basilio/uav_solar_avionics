@@ -162,6 +162,28 @@ def build_cases() -> list[Case]:
                      "how far this falls below case (a)"),
     ))
 
+    # ---- (d2) low irradiance, harsh ---------------------------------------
+    # Case (d) above showed no degradation, and the stimulus is why: a fixed
+    # fraction of irradiance is ten times weaker in absolute terms at 100
+    # W/m2 than at 1000. The cloud rate is twenty times faster, so if the
+    # slow voltage loop at low irradiance costs anything, it shows here or
+    # it does not exist. Reported alongside case (b), which is the same
+    # stimulus at full sun.
+    settle = settle_frames_for(100.0, 60.0)
+    down = up = 4_000
+    hold = 5_000
+    cases.append(Case(
+        key="low_harsh",
+        title="(d2) low irradiance under the cloud-edge rate",
+        irradiance=100.0, temperature=60.0, ambient=40.0,
+        settle_frames=settle, disturb_frames=down + hold + up,
+        tail_frames=5_000,
+        scenario=make_ramp(CLOUD_RATE, 100.0, 0.15,
+                           settle, down, hold, up),
+        expectation=("compare against case (b), which is this stimulus at "
+                     "1000 W/m2"),
+    ))
+
     return cases
 
 
