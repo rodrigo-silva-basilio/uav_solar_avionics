@@ -130,26 +130,71 @@ static void test_recovers_after_an_irradiance_change(void)
           "returns to the peak after the transient");
 }
 
-/* Perturb and observe compares two power readings and has nothing else to go
- * on, so where power is flat it cannot tell a good step from a bad one and
- * simply reverses every period. The reversal on equality is deliberate and
- * correct at the peak, where it produces a narrow dither; on a plateau the
- * same rule pins the reference in place. The two cases are indistinguishable
- * from inside the algorithm.
+/* Where the array delivers nothing at all, two readings of zero carry no
+ * gradient, and reversing on that tie leaves the reference alternating
+ * between two points instead of walking. mppt_step therefore keeps its
+ * direction below P_ZERO_W, which is what lets the downward walk mppt_init
+ * intends actually happen.
  *
- * This is not academic. At dawn the array delivers a few watts and the power
- * difference across one 0.25 V step falls below measurement noise, which is
- * the same situation. Case (d) of the HITL matrix is where it gets measured,
- * and the duty sweep hook exists as the mitigation if it proves expensive. */
+ * This is the cold start. The stage comes up with the panel at open circuit,
+ * the lower duty limit holds d*V_pv at V_bus, and no current flows, so the
+ * tracker sees zero on both sides of every perturbation. Before the rule was
+ * qualified the HITL sat there for 5131 frames, and the frame it escaped on
+ * moved from 6054 to 2727 for a 0.1 per cent change in irradiance: the
+ * escape was rounding, not physics, so the startup time was not a designed
+ * quantity at all. */
+static void test_walks_down_where_there_is_no_power(void)
+{
+    mppt_state_t s;
+    printf("no power at all\n");
+
+    /* 61 V is above the curve's positive region, so the first readings are
+     * exactly zero, as they are at open circuit. */
+    mppt_init(&s, 61.0f);
+    const float start = s.v_ref;
+
+    /* Five calls: one primes without moving, four step down. Power stays
+     * zero until the reference crosses 60.5 V, so the walk has to come from
+     * the direction being kept rather than from any gradient. */
+    settle(&s, 5);
+    check(fabsf((start - s.v_ref) - 4.0f * MPPT_STEP_V) < 1e-5f,
+          "walks down rather than dithering in place");
+
+    settle(&s, 400);
+    check(fabsf(s.v_ref - 48.5f) < 2.0f * MPPT_STEP_V,
+          "and settles at the peak from there");
+}
+
+/* A plateau is a different thing from no power, and this one is not fixed.
+ * Perturb and observe compares two power readings and has nothing else to go
+ * on, so where power is flat but real it cannot tell a good step from a bad
+ * one and reverses every period. The reversal on equality is deliberate and
+ * correct at the peak, where it produces a narrow dither; on a plateau the
+ * same rule pins the reference in place, and from inside the algorithm the
+ * two cases are indistinguishable.
+ *
+ * This is not academic. At dawn the array delivers a few watts, which is far
+ * above P_ZERO_W, and the power difference across one 0.25 V step still
+ * falls below measurement noise. Case (d) of the HITL matrix is where it
+ * gets measured, and the duty sweep hook exists as the mitigation if it
+ * proves expensive. */
 static void test_stalls_on_a_power_plateau(void)
 {
     mppt_state_t s;
     printf("known limitation\n");
-    mppt_init(&s, 36.0f);
-    float start = s.v_ref;
-    settle(&s, 400);
+
+    /* Constant power, well above the zero-power threshold, fed directly
+     * rather than through curve() so the plateau is exact. */
+    const float plateau_w = 50.0f;
+    mppt_init(&s, 40.0f);
+    const float start = s.v_ref;
+    for (int i = 0; i < 400; i++) {
+        mppt_step(&s, plateau_w);
+    }
+    check(plateau_w > P_ZERO_W,
+          "the plateau is above the zero-power threshold");
     check(fabsf(s.v_ref - start) <= MPPT_STEP_V + 1e-6f,
-          "stays put where power carries no gradient");
+          "stays put where real power carries no gradient");
 }
 
 int main(void)
@@ -159,6 +204,7 @@ int main(void)
     test_dithers_narrowly_at_the_peak();
     test_reference_stays_in_range();
     test_recovers_after_an_irradiance_change();
+    test_walks_down_where_there_is_no_power();
     test_stalls_on_a_power_plateau();
 
     printf("\n%s\n", failures ? "FAILURES PRESENT" : "all checks passed");
