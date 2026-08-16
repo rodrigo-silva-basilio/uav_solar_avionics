@@ -200,7 +200,8 @@ def run(frames: int,
         temperature_c: float,
         ambient_c: float,
         scenario=None,
-        progress: bool = True) -> list[Sample]:
+        progress: bool = True,
+        v_batt_v: float = 24.0) -> list[Sample]:
     """Exchange `frames` frames with the firmware and return the log.
 
     `scenario` is called once per frame as scenario(frame, array, plant) and
@@ -211,7 +212,11 @@ def run(frames: int,
         raise SystemExit(f"{BINARY} not built. Run: make -C firmware")
 
     array = PvArray(irradiance=irradiance, temperature_c=temperature_c)
-    plant = Plant(array=array, params=PlantParams(), t_ambient_c=ambient_c)
+    # The battery voltage is a parameter because the current limit is out of
+    # reach at 24 V: the array cannot deliver 14 A into a charged pack
+    # anywhere in the envelope. Cases (f) and (g) run at the 6S floor.
+    plant = Plant(array=array, params=PlantParams(v_batt_v=v_batt_v),
+                  t_ambient_c=ambient_c)
     plant.t_ind_c = ambient_c
     peak = MaxPowerCache(array)
 

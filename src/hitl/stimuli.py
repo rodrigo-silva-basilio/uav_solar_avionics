@@ -59,6 +59,8 @@ class Case:
     tail_frames: int
     scenario: Callable
     expectation: str
+    v_batt: float = 24.0
+    reporter: str = "tracking"
 
     @property
     def frames(self) -> int:
@@ -184,7 +186,198 @@ def build_cases() -> list[Case]:
                      "1000 W/m2"),
     ))
 
+    # ---- (f) and (g) current limit ---------------------------------------
+    # One run covers both: the limit cannot be released before it has
+    # engaged, and the windup the release tests is whatever the engaged
+    # period accumulated. Splitting them into two runs would test the
+    # release against an integrator that was never wound.
+    #
+    # 400 W/m2 settles at about 6 A, well clear of the limit. The step to
+    # 1000 asks for 14.7 A, so the current loop has to take over and hold
+    # 14.00. The step back releases it.
+    settle = settle_frames_for(400.0, 0.0)
+    cases.append(Case(
+        key="ilimit",
+        title="(f) and (g) current limit engaging and releasing",
+        irradiance=400.0, temperature=0.0, ambient=25.0,
+        settle_frames=settle, disturb_frames=10_000, tail_frames=10_000,
+        scenario=make_step(400.0, 1000.0, settle, 10_000),
+        expectation=("guide criteria: regulates at 14.00 A without "
+                     "chattering, takeover in a few ms; on release no windup "
+                     "overshoot, peak about 12 A against a steady 10"),
+        v_batt=20.0,
+        reporter="current",
+    ))
+
+    # ---- (f2) the same limit, reached by a ramp --------------------------
+    # The step in (f) is what the criterion names, and it produces a peak
+    # that owes as much to the step being instantaneous as to the converter:
+    # the input capacitor takes the whole irradiance change at once, drives
+    # the inductor, and the current peaks six control periods later, before
+    # any loop could have answered.
+    #
+    # Irradiance does not step. The harshest rate anywhere in this matrix is
+    # the cloud edge at 5 per cent per 10 ms, which is a cloud clearing
+    # rather than a cloud arriving. Same endpoints, same limit, a transient
+    # that could physically happen.
+    settle = settle_frames_for(400.0, 0.0)
+    cases.append(Case(
+        key="ilimit_ramp",
+        title="(f2) the current limit reached by a 5 per cent per 10 ms ramp",
+        irradiance=400.0, temperature=0.0, ambient=25.0,
+        settle_frames=settle, disturb_frames=12_000, tail_frames=10_000,
+        scenario=make_ramp_up(400.0, 1000.0, CLOUD_RATE, settle,
+                              2_000, 10_000),
+        expectation=("the peak here is the one worth quoting: (f) measures "
+                     "the step as well as the converter"),
+        v_batt=20.0,
+        reporter="current",
+    ))
+
     return cases
+
+
+def make_step(low: float, high: float, settle: int,
+              high_frames: int) -> Callable:
+    """A step up, held, then a step back down.
+
+    A step rather than a ramp because that is what the criterion names, and
+    because the question here is not whether the tracker keeps up. It is
+    whether the current loop takes the duty away from the voltage loop
+    cleanly, holds it, and gives it back without the integrator having wound
+    up in the meantime.
+    """
+
+    def scenario(n: int, array: PvArray, plant) -> None:
+        if n < settle:
+            array.irradiance = low
+        elif n < settle + high_frames:
+            array.irradiance = high
+        else:
+            array.irradiance = low
+
+    return scenario
+
+
+def make_ramp_up(low: float, high: float, rate_per_mppt: float,
+                 settle: int, up_frames: int, hold_frames: int) -> Callable:
+    """Up at a compounding rate, hold, then back down the same way.
+
+    The mirror of make_ramp. Used where the question is what the current does
+    when the array suddenly has more to give, rather than less.
+    """
+    up_factor = 1.0 / _per_frame(rate_per_mppt)
+    down_factor = _per_frame(rate_per_mppt)
+
+    def scenario(n: int, array: PvArray, plant) -> None:
+        if n < settle:
+            array.irradiance = low
+        elif n < settle + up_frames:
+            array.irradiance = min(high, array.irradiance * up_factor)
+        elif n < settle + up_frames + hold_frames:
+            pass
+        else:
+            array.irradiance = max(low, array.irradiance * down_factor)
+
+    return scenario
+
+
+def report_current(case: Case, log: list[Sample]) -> dict[str, float]:
+    """Cases (f) and (g), which are about the limit rather than the peak."""
+    engage = log[case.settle_frames:case.settle_frames + case.disturb_frames]
+    release = log[case.settle_frames + case.disturb_frames:]
+
+    # Takeover: frames from the step until the current loop first owns the
+    # duty. The flag comes from the firmware, not from inference.
+    cc = [s for s in engage if "cc" in s.flags]
+    takeover = (cc[0].frame - case.settle_frames) if cc else -1
+
+    # Chattering is the loop handing the duty back and forth. Counting
+    # transitions of the flag measures it directly; a settled handoff shows
+    # one transition, not many.
+    transitions = 0
+    prev = None
+    for s in engage:
+        now = "cc" in s.flags
+        if prev is not None and now != prev:
+            transitions += 1
+        prev = now
+
+    # Regulation is judged over the last half of the engaged window, after
+    # any takeover transient.
+    held = engage[len(engage) // 2:]
+    i_held = [s.i_l_true for s in held]
+    mean_held = sum(i_held) / len(i_held) if i_held else 0.0
+
+    peak_engage = max((s.i_l_true for s in engage), default=0.0)
+
+    # The release is a fall followed by a settle, and the question is whether
+    # anything comes back up afterwards. Measuring from the start of the
+    # window measures the fall, which is not what (g) asks. So: find where
+    # the current bottoms out, and look only after that.
+    steady_release = (sum(s.i_l_true for s in release[-5_000:])
+                      / min(5_000, len(release))) if release else 0.0
+    if release:
+        trough_at = min(range(len(release)),
+                        key=lambda i: release[i].i_l_true)
+        trough = release[trough_at].i_l_true
+        after = release[trough_at:]
+        rebound = max(s.i_l_true for s in after)
+    else:
+        trough = rebound = 0.0
+        trough_at = 0
+
+    print(f"\n{case.title}")
+    print(f"  {case.expectation}")
+    print()
+    print(f"  battery           {case.v_batt:.1f} V, the 6S floor")
+    print(f"  step              {case.irradiance:.0f} to 1000 W/m2 at frame "
+          f"{case.settle_frames}")
+    print()
+    # When the current is regulated, which is not the same question as which
+    # loop owns the duty. The cc flag marks d_cc <= d_cv; before that the
+    # voltage loop can be holding the current near the limit on its own, and
+    # here it does. Regulation is what the criterion is about.
+    band, hold = 0.02 * 14.0, 200
+    regulated = -1
+    peak_at = max(range(len(engage)), key=lambda k: engage[k].i_l_true)
+    for k in range(peak_at, len(engage) - hold):
+        if all(abs(x.i_l_true - 14.0) <= band
+               for x in engage[k:k + hold]):
+            regulated = k
+            break
+
+    print("  (f) engaging")
+    print(f"    peak at         {peak_at} frames ({peak_at / 10.0:.2f} ms)")
+    print(f"    regulated       {regulated} frames "
+          f"({regulated / 10.0:.2f} ms) within 2 per cent, and stays"
+          if regulated >= 0 else "    regulated       never within 2 per cent")
+    print(f"    takeover        {takeover} frames "
+          f"({takeover / 10.0:.1f} ms)" if takeover >= 0
+          else "    takeover        never: the limit did not engage")
+    print(f"    flag transitions {transitions}  "
+          f"{'(clean)' if transitions <= 2 else '(CHATTERING)'}")
+    print(f"    held current    {mean_held:.3f} A against a 14.000 A limit")
+    print(f"    peak            {peak_engage:.3f} A")
+    print()
+    print("  (g) releasing")
+    print(f"    trough          {trough:.3f} A, "
+          f"{trough_at} frames after the step down")
+    print(f"    steady after    {steady_release:.3f} A")
+    print(f"    rebound         {rebound:.3f} A "
+          f"({rebound - steady_release:+.3f} A above steady)")
+    over = rebound - steady_release
+    print(f"    verdict         "
+          f"{'no windup overshoot' if over < 0.05 * steady_release else 'OVERSHOOT: the voltage loop was wound up'}")
+    print()
+    print(f"  T_ind final       {log[-1].t_ind_c:.1f} C")
+    flags = sorted({f for s in log for f in s.flags.split("|") if f})
+    print(f"  flags seen        {', '.join(flags)}")
+
+    return {"held": mean_held, "takeover": float(takeover),
+            "transitions": float(transitions),
+            "peak": peak_engage,
+            "overshoot": rebound - steady_release}
 
 
 def report(case: Case, log: list[Sample]) -> dict[str, float]:
@@ -241,19 +434,24 @@ def main() -> int:
               f"({case.frames / FRAMES_PER_SECOND:.2f} s), "
               f"settling for the first {case.settle_frames}")
         log = run(case.frames, case.irradiance, case.temperature,
-                  case.ambient, scenario=case.scenario, progress=False)
-        results[case.key] = report(case, log)
+                  case.ambient, scenario=case.scenario, progress=False,
+                  v_batt_v=case.v_batt)
+        if case.reporter == "current":
+            results[case.key] = report_current(case, log)
+        else:
+            results[case.key] = report(case, log)
         write_csv(log, Path(f"logs/stimulus_{case.key}.csv"))
 
-    if len(results) > 1:
+    tracking = {k: v for k, v in results.items() if "disturbed" in v}
+    if len(tracking) > 1:
         print(f"\n{'=' * 70}")
         print("  case          settled     under stimulus    worst instant")
-        for key, r in results.items():
+        for key, r in tracking.items():
             print(f"  {key:<12}{r['settled']:>8.2f}%{r['disturbed']:>16.2f}%"
                   f"{r['worst']:>16.2f}%")
-        if "manoeuvre" in results and "low" in results:
-            drop = (results["manoeuvre"]["disturbed"]
-                    - results["low"]["disturbed"])
+        if "manoeuvre" in tracking and "low" in tracking:
+            drop = (tracking["manoeuvre"]["disturbed"]
+                    - tracking["low"]["disturbed"])
             print(f"\n  Case (d) costs {drop:.2f} points against case (a) "
                   f"under the same stimulus.")
     return 0
