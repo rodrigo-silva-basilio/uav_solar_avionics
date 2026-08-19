@@ -36,6 +36,8 @@ typedef struct {
     uint32_t absent_ticks;     /**< Consecutive invocations with no panel */
     uint32_t retries;          /**< Fault rearm attempts, reset on success */
     bool     latched;          /**< Retry budget spent; reset required */
+    bool     clear_request;    /**< Ask the HAL to clear the hardware latch */
+    bool     cleared;          /**< Latch already cleared, this episode */
     float    i_limit;          /**< Current limit for the control law [A] */
     bool     t_sensor_bad;     /**< Reading outside the plausibility band */
 } supervisor_state_t;

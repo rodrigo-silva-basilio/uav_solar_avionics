@@ -186,7 +186,9 @@ void hal_precharge_bootstrap(void) { }
 /* The plant model raises overcurrent by driving i_out past the trip, which
  * the supervisor sees through its measurements. There is no separate
  * comparator to report. */
-bool hal_fault_active(void) { return false; }
+bool hal_fault_active(void) { return (g_rx.flags & HITL_RX_FLAG_FAULT) != 0u; }
+/* The model watches HITL_FLAG_FAULT_CLEAR in the reply, so there is nothing
+ * to do here. On the board this clears the HRTIM fault flag. */
 void hal_fault_clear(void) { }
 bool hal_pgood(void) { return true; }
 

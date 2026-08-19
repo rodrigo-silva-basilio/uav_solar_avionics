@@ -33,6 +33,7 @@ static uint8_t status_flags(const control_state_t *c,
     if (c->cc_active)                { f |= HITL_FLAG_CC_ACTIVE; }
     if (s->phase == SUP_FAULT)       { f |= HITL_FLAG_FAULT; }
     if (s->latched)                  { f |= HITL_FLAG_LATCHED; }
+    if (s->clear_request)            { f |= HITL_FLAG_FAULT_CLEAR; }
     if (s->t_sensor_bad)             { f |= HITL_FLAG_T_SENSOR_BAD; }
     if (supervisor_wants_pwm(s))     { f |= HITL_FLAG_PWM_ON; }
     /* Whether the applied duty is sitting on a limit rather than where the
@@ -70,6 +71,9 @@ int main(void)
         if (tick % SUPERVISOR_TICKS == 0) {
             supervisor_step(&supervisor, &m,
                             hal_fault_active(), hal_pgood());
+            if (supervisor.clear_request) {
+                hal_fault_clear();
+            }
 
             const bool want = supervisor_wants_pwm(&supervisor);
             if (want && !pwm_on) {

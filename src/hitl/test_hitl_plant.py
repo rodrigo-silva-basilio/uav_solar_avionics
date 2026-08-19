@@ -176,13 +176,46 @@ def test_open_circuit_and_darkness() -> None:
           "zero duty leaves the array at open circuit",
           f"{plant.v_pv:.2f} V")
 
+    # The comparator is out of the way here on purpose. Starting at zero
+    # volts into a 24 V bus at a fixed duty is an LC ring, and its return
+    # swing passes 22 A: on the board the comparator would trip, and it
+    # would be right to. The firmware never commands this region -- the
+    # dynamic lower duty limit exists to keep it out -- so what is under
+    # test here is the equations, not the protection.
     for duty in (0.4, 0.5, 0.6):
-        dark = Plant(array=PvArray(irradiance=0.0))
+        dark = Plant(array=PvArray(irradiance=0.0), i_trip_a=math.inf)
         settle(dark, duty, 0.2)
         expected = dark.params.v_batt_v / duty
         check(abs(dark.v_pv - expected) < 0.5 and abs(dark.i_l) < 0.01,
               f"darkness settles at v_bus/duty at {duty:.1f}",
               f"{dark.v_pv:.2f} V, expected {expected:.2f}")
+
+
+def test_hardware_comparator() -> None:
+    """COMP1 against the DAC threshold, wired to the HRTIM fault input.
+
+    It latches and it opens the stage without the firmware taking part, so
+    the model has to reproduce both. The retry policy in the supervisor is
+    written against this behaviour and cannot be exercised without it.
+    """
+    print("hardware comparator")
+    plant = Plant()
+    settle(plant, 0.50, 0.2)
+    check(not plant.fault_latched, "quiet at the nominal operating point",
+          f"i_L {plant.i_l:.2f} A")
+
+    plant.step(0.95, True)
+    check(plant.fault_latched, "trips on a duty step to 0.95")
+    check(plant.i_l < 1.0, "and the stage opens",
+          f"i_L {plant.i_l:.2f} A")
+
+    plant.clear_fault()
+    plant.step(0.95, True)
+    check(plant.fault_latched, "re-latches while the demand persists")
+
+    plant.clear_fault()
+    plant.step(0.50, True)
+    check(not plant.fault_latched, "stays clear once the demand is sane")
 
 
 def main() -> int:
@@ -193,6 +226,7 @@ def main() -> int:
     test_sensors_cannot_report_reverse_current()
     test_thermal_rise_matches_the_datasheet()
     test_open_circuit_and_darkness()
+    test_hardware_comparator()
     print(f"\n{'FAILURES PRESENT' if failures else 'all checks passed'}")
     return 1 if failures else 0
 

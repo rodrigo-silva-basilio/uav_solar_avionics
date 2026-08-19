@@ -51,6 +51,8 @@ void supervisor_init(supervisor_state_t *s)
     s->absent_ticks = ABSENT_TICKS;   /* start assuming no panel until seen */
     s->retries = 0;
     s->latched = false;
+    s->clear_request = false;
+    s->cleared = false;
     s->i_limit = I_LIMIT_A;
     s->t_sensor_bad = false;
 }
@@ -64,6 +66,7 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
                      bool fault, bool pgood)
 {
     s->ticks_in_phase++;
+    s->clear_request = false;   /* one-shot */
 
     s->absent_ticks = panel_absent(m) ? s->absent_ticks + 1 : 0;
     /* A broken sensor is not a hot inductor. See T_SENSOR_MIN_C. */
@@ -77,6 +80,7 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
     const bool too_hot = !s->t_sensor_bad && m->t_ind >= T_FAULT_C;
     if ((fault || too_hot) && s->phase != SUP_FAULT) {
         enter(s, SUP_FAULT);
+        s->cleared = false;
         return;
     }
 
@@ -106,10 +110,21 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
         if (s->latched || s->ticks_in_phase < COOLDOWN_TICKS) {
             break;
         }
+        /* The HRTIM fault input latches, so `fault` stays asserted after
+         * the cooldown whether or not the condition is gone. Clear it and
+         * judge on the next tick: without this every fault, however
+         * transient, spends the whole retry budget and ends latched. */
+        if (!s->cleared) {
+            s->clear_request = true;
+            s->cleared = true;
+            break;
+        }
+
         if (fault || too_hot) {
             /* Still asserted after the cooldown, so rearming would only trip
              * again. Spend a retry and wait again. */
             s->ticks_in_phase = 0;
+            s->cleared = false;
             if (++s->retries >= FAULT_MAX_RETRIES) {
                 s->latched = true;
             }

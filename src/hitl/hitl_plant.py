@@ -35,9 +35,31 @@ Verification
 from __future__ import annotations
 
 import math
+import pathlib
+import re
 from dataclasses import dataclass, field
 
 from src.hitl.pv_source import PvArray
+
+_HEADER = (pathlib.Path(__file__).resolve().parents[2]
+           / "firmware" / "include" / "params.h")
+_DEFINE = re.compile(r"^#define\s+(\w+)\s+([-\d.eE]+)f?\s*(?:/\*|$)", re.M)
+
+
+def _define(name: str) -> float:
+    """Read a numeric #define from params.h.
+
+    Parsed rather than copied. A copied constant goes stale in silence,
+    which is exactly what check_constants.py did when it kept reporting the
+    old fault cooldown for a day after the header had changed.
+    """
+    for found, value in _DEFINE.findall(_HEADER.read_text()):
+        if found == name:
+            return float(value)
+    raise RuntimeError(f"{name} is not a plain #define in {_HEADER}")
+
+
+I_TRIP_A = _define("I_TRIP_A")
 
 
 @dataclass
@@ -71,6 +93,13 @@ class Plant:
     v_bus: float = 24.0
     t_ind_c: float = 25.0
     t_ambient_c: float = 25.0
+
+    # The hardware comparator: COMP1 against a DAC threshold, wired to the
+    # HRTIM fault input. It latches, and it opens the stage without the
+    # firmware taking part. Modelled here rather than left to the firmware
+    # because that is where it lives on the board.
+    i_trip_a: float = I_TRIP_A
+    fault_latched: bool = False
 
     def __post_init__(self) -> None:
         if self.v_pv == 0.0:
@@ -167,6 +196,15 @@ class Plant:
         self.v_pv += dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
         self.v_bus += dt / 6 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2])
 
+    def clear_fault(self) -> None:
+        """Clear the comparator latch, as hal_fault_clear() does.
+
+        Level-triggered, exactly as the HRTIM fault input is: clearing
+        while the condition persists simply re-latches on the next
+        substep. That is the behaviour the retry policy has to survive.
+        """
+        self.fault_latched = False
+
     def step(self, duty: float, pwm_on: bool = True) -> None:
         """Advance one control period at the given duty.
 
@@ -175,10 +213,22 @@ class Plant:
         the two are different circuits. Defaults to True so every existing
         check describes the same converter it always did.
         """
+        # A latched comparator holds the stage open whatever the firmware
+        # asks for. Note this opens the stage rather than forcing the duty
+        # to zero: zero duty means the low side conducts, which drove the
+        # inductor current to -328 A the first time this was got wrong.
+        if self.fault_latched:
+            pwm_on = False
         self._pwm_on = pwm_on
         dt = self.dt_s / self.substeps
         for _ in range(self.substeps):
             self._rk4(duty, dt)
+            # Inside the substep, not around the loop: the comparator acts
+            # in under a microsecond and the control period is a hundred.
+            if self.i_l > self.i_trip_a:
+                self.fault_latched = True
+                pwm_on = False
+                self._pwm_on = False
             if not pwm_on:
                 # RK4 stages can carry the state a little past zero even
                 # though the derivative is held there. The diode blocks.
