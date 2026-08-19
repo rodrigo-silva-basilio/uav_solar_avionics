@@ -41,6 +41,7 @@ typedef struct __attribute__((packed)) {
     float    v_bus;   /**< [V] */
     float    i_out;   /**< [A] */
     float    t_ind;   /**< [degC] */
+    uint8_t  flags;   /**< See HITL_RX_FLAG_* below */
     uint16_t crc;
 } hitl_rx_frame_t;
 
@@ -80,6 +81,14 @@ typedef struct __attribute__((packed)) {
  * model told only the duty drives the inductor to hundreds of amps in
  * reverse during the frames before the supervisor starts. */
 #define HITL_FLAG_PWM_ON        (1u << 6)
+
+/** Supervisor asked the HAL to clear the latched hardware fault. The model
+ *  treats this as level-triggered, exactly as the HRTIM fault input is:
+ *  clearing while the condition persists simply re-latches. */
+#define HITL_FLAG_FAULT_CLEAR   (1u << 7)
+
+/** Model to firmware: the hardware comparator has tripped and latched. */
+#define HITL_RX_FLAG_FAULT      (1u << 0)
 
 /**
  * @brief CRC-16/CCITT-FALSE over a byte range.

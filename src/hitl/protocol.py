@@ -19,7 +19,7 @@ MAGIC_TO_MCU = 0x5A5A
 MAGIC_FROM_MCU = 0xA5A5
 
 # Little endian, packed. Matches __attribute__((packed)) on Cortex-M and x86.
-RX_FORMAT = "<HH5fH"    # magic, seq, five measurements, crc
+RX_FORMAT = "<HH5fBH"   # magic, seq, five measurements, flags, crc
 TX_FORMAT = "<HHfffBBHH"  # magic, seq, duty, v_ref, i_limit, phase,
                          # flags, isr_cycles, crc
 
@@ -33,6 +33,10 @@ FLAG_AT_D_MIN = 1 << 3
 FLAG_AT_D_MAX = 1 << 4
 FLAG_T_SENSOR_BAD = 1 << 5
 FLAG_PWM_ON = 1 << 6
+FLAG_FAULT_CLEAR = 1 << 7
+
+# Model to firmware
+RX_FLAG_FAULT = 1 << 0
 
 PHASE_NAMES = {0: "stop", 1: "precharge", 2: "running", 3: "fault"}
 
@@ -48,10 +52,10 @@ def crc16(data: bytes) -> int:
 
 
 def pack_measurements(seq: int, v_pv: float, i_pv: float, v_bus: float,
-                      i_out: float, t_ind: float) -> bytes:
+                      i_out: float, t_ind: float, flags: int = 0) -> bytes:
     """One measurement frame, ready to send."""
-    body = struct.pack("<HH5f", MAGIC_TO_MCU, seq & 0xFFFF,
-                       v_pv, i_pv, v_bus, i_out, t_ind)
+    body = struct.pack("<HH5fB", MAGIC_TO_MCU, seq & 0xFFFF,
+                       v_pv, i_pv, v_bus, i_out, t_ind, flags & 0xFF)
     return body + struct.pack("<H", crc16(body))
 
 
