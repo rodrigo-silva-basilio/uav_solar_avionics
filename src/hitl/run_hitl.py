@@ -39,11 +39,12 @@ import csv
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 from src.hitl.hitl_plant import Plant, PlantParams
-from src.hitl.protocol import (FLAG_PWM_ON, TX_SIZE, pack_measurements,
+from src.hitl.protocol import (FLAG_FAULT_CLEAR, FLAG_PWM_ON, RX_FLAG_FAULT,
+                               TX_SIZE, pack_measurements,
                                unpack_reply)
 from src.hitl.pv_source import PvArray
 
@@ -81,6 +82,9 @@ class Sample:
     v_bus: float
     i_out_sensor: float
     i_l_true: float
+    # The comparator latch, as the model holds it. Distinct from the FAULT
+    # flag in `flags`, which is what the firmware made of it a frame later.
+    fault_latched: bool
     t_ind_c: float
     irradiance: float
     p_array_w: float
@@ -241,9 +245,13 @@ def run(frames: int,
                     scenario(n, array, plant)
 
                 v_pv, i_pv, v_bus, i_out, t_ind = plant.measurements()
+                # The comparator lives on the board, so the model owns it
+                # and the firmware only observes. Same discipline as
+                # pwm_on: nothing is inferred from the duty.
+                rx_flags = RX_FLAG_FAULT if plant.fault_latched else 0
                 proc.stdin.write(
                     pack_measurements(n & 0xFFFF, v_pv, i_pv, v_bus,
-                                      i_out, t_ind))
+                                      i_out, t_ind, rx_flags))
                 proc.stdin.flush()
 
                 raw = _read_exact(proc.stdout, TX_SIZE)
@@ -259,6 +267,11 @@ def run(frames: int,
 
                 pwm_on = bool(reply.flags & FLAG_PWM_ON)
 
+                # Level-triggered, as the HRTIM fault input is: clearing
+                # while the condition persists simply re-latches.
+                if reply.flags & FLAG_FAULT_CLEAR:
+                    plant.clear_fault()
+
                 log.append(Sample(
                     frame=n,
                     t_s=n / FRAMES_PER_SECOND,
@@ -271,6 +284,7 @@ def run(frames: int,
                     v_bus=plant.v_bus,
                     i_out_sensor=i_out,
                     i_l_true=plant.i_l,
+                    fault_latched=plant.fault_latched,
                     t_ind_c=plant.t_ind_c,
                     irradiance=array.irradiance,
                     p_array_w=plant.array_power_w,
@@ -364,17 +378,32 @@ def write_csv(log: list[Sample], path: Path) -> None:
     path.parent.mkdir(exist_ok=True)
     with open(path, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["frame", "t_s", "duty", "v_ref", "i_limit",
-                         "pwm_on", "v_pv", "i_pv",
-                         "v_bus", "i_out_sensor", "i_l_true", "t_ind_c",
-                         "irradiance", "p_array_w", "p_available_w", "phase",
-                         "flags", "isr_cycles"])
+        header = ["frame", "t_s", "duty", "v_ref", "i_limit",
+                  "pwm_on", "v_pv", "i_pv",
+                  "v_bus", "i_out_sensor", "i_l_true", "fault_latched",
+                  "t_ind_c",
+                  "irradiance", "p_array_w", "p_available_w", "phase",
+                  "flags", "isr_cycles"]
+        # This header, the row built below and the Sample fields are three
+        # copies of one truth. Per-column formatting is why the lists are
+        # written out rather than generated, but nothing enforced that they
+        # agreed, and a column added to Sample alone would have shifted
+        # every value silently. That is the shape of defect that had
+        # check_constants.py reporting a stale cooldown for a day.
+        expected = [f.name for f in fields(Sample)]
+        if header != expected:
+            raise SystemExit(
+                "write_csv columns have drifted from Sample:\n"
+                f"  csv    {header}\n"
+                f"  Sample {expected}")
+        writer.writerow(header)
         for s in log:
             writer.writerow([s.frame, f"{s.t_s:.6f}", f"{s.duty:.6f}",
                              f"{s.v_ref:.4f}", f"{s.i_limit:.4f}",
                              int(s.pwm_on), f"{s.v_pv:.4f}", f"{s.i_pv:.4f}",
                              f"{s.v_bus:.4f}", f"{s.i_out_sensor:.4f}",
-                             f"{s.i_l_true:.4f}", f"{s.t_ind_c:.3f}",
+                             f"{s.i_l_true:.4f}", int(s.fault_latched),
+                             f"{s.t_ind_c:.3f}",
                              f"{s.irradiance:.1f}", f"{s.p_array_w:.4f}",
                              f"{s.p_available_w:.4f}", s.phase, s.flags,
                              s.isr_cycles])

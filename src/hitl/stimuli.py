@@ -32,6 +32,7 @@ from typing import Callable
 from src.hitl.run_hitl import (FRAMES_PER_SECOND, MPPT_EVERY, Sample,
                                frames_to_reach_peak, run, tracking_efficiency,
                                write_csv)
+from src.hitl.hitl_plant import I_TRIP_A
 from src.hitl.pv_source import PvArray
 
 from pathlib import Path
@@ -234,6 +235,31 @@ def build_cases() -> list[Case]:
         reporter="current",
     ))
 
+    # ---- (i) the hardware comparator and the fault policy ----------------
+    # The first stimulus that exercises trip, cooldown, retry and latch end
+    # to end. Until now the policy was only ever driven by unit tests that
+    # passed `fault` in as an argument, and that is exactly where
+    # FAULT_COOLDOWN_S sat wrong by a factor of five for weeks.
+    #
+    # Sized in frames, not seconds: the supervisor acts once per thousand
+    # frames, the cooldown is 0.5 s or 5000 frames, and the retry budget is
+    # five, so a full episode through to a latch needs about 30 000.
+    settle = settle_frames_for(1000.0, 25.0)
+    cases.append(Case(
+        key="fault",
+        title="(i) two cells short in the pack, and the fault policy runs",
+        irradiance=1000.0, temperature=25.0, ambient=25.0,
+        settle_frames=settle, disturb_frames=40_000, tail_frames=20_000,
+        scenario=make_battery_short(24.0, 16.0, settle, 40_000),
+        expectation=("prediction, written before the run: the comparator "
+                     "trips about 58 us after the short, inside one control "
+                     "period, so it beats the 10 kHz current loop; the "
+                     "supervisor then clears, rearms, and does not latch, "
+                     "because after a rearm the dynamic lower duty limit "
+                     "holds d*v_pv at v_bus and the inductor sees no volts"),
+        reporter="fault",
+    ))
+
     return cases
 
 
@@ -278,6 +304,40 @@ def make_ramp_up(low: float, high: float, rate_per_mppt: float,
             pass
         else:
             array.irradiance = max(low, array.irradiance * down_factor)
+
+    return scenario
+
+
+def make_battery_short(v_nominal: float, v_shorted: float,
+                       settle: int, short_frames: int) -> Callable:
+    """Cells shorting inside the pack, then the pack recovering.
+
+    Nothing in steady state reaches the trip: the array delivers 284 W, so
+    at 24 V the bus current tops out near 11.8 A and the current limit is
+    already out of reach. The comparator only earns its place in a
+    transient, and it needs the bus to fall out from under a duty that was
+    right a moment earlier.
+
+    An internal short is the honest way to produce that. Two cells taking a
+    6S pack from 24 V to 16 V leaves d*v_pv about 8 V above the bus, which
+    drives the inductor at 1.8e5 A/s: 22 A arrives about 58 us after the
+    step, inside one control period. The current loop runs at 10 kHz and
+    physically cannot answer in time. That is the point of the case.
+
+    A dead short is deliberately not modelled here. With r_batt at 5 mOhm
+    the output node has a 23 us time constant against a 10 us substep, and
+    the integrator diverges rather than the converter. That is a limit of
+    the model, not a result, and pretending otherwise would be reporting an
+    artefact.
+    """
+
+    def scenario(n: int, array: PvArray, plant) -> None:
+        if n < settle:
+            plant.params.v_batt_v = v_nominal
+        elif n < settle + short_frames:
+            plant.params.v_batt_v = v_shorted
+        else:
+            plant.params.v_batt_v = v_nominal
 
     return scenario
 
@@ -417,6 +477,70 @@ def report(case: Case, log: list[Sample]) -> dict[str, float]:
             "worst": 100.0 * worst}
 
 
+def report_fault(case: Case, log: list[Sample]) -> dict[str, float]:
+    """Case (i): the fault policy, end to end, for the first time.
+
+    Everything before this exercised the policy with `fault` passed straight
+    in as an argument. Here the comparator is in the model, the bit travels
+    in the frame, and the supervisor answers on its own timebase.
+    """
+    trip = next((s for s in log if s.fault_latched), None)
+    saw_fault = next((s for s in log if "fault" in s.flags), None)
+    latched = next((s for s in log if "latched" in s.flags), None)
+
+    # Phase transitions, in order, without repeats.
+    phases = []
+    for s in log:
+        if not phases or phases[-1] != s.phase:
+            phases.append(s.phase)
+
+    # Each clear shows up as the latch going false while the firmware is
+    # still in fault. Counting them counts the retries actually spent.
+    clears = 0
+    prev = False
+    for s in log:
+        if prev and not s.fault_latched:
+            clears += 1
+        prev = s.fault_latched
+
+    peak = max((s.i_l_true for s in log), default=0.0)
+    recovered = any(s.phase == "running" and s.frame > (trip.frame if trip
+                                                        else 0)
+                    for s in log)
+
+    print(f"\n{case.title}")
+    print(f"  {case.expectation}")
+    print()
+    print(f"  battery           {case.v_batt:.1f} V, "
+          f"shorted at frame {case.settle_frames}")
+    print(f"  peak i_L          {peak:.2f} A "
+          f"against a {I_TRIP_A:.0f} A threshold")
+    if trip is None:
+        print("  comparator        never tripped")
+    else:
+        delay = trip.frame - case.settle_frames
+        print(f"  comparator        tripped at frame {trip.frame}, "
+              f"{delay} frames after the short")
+        print(f"  i_L at the trip   {trip.i_l_true:.2f} A, "
+              f"duty {trip.duty:.4f}, v_bus {trip.v_bus:.2f} V")
+    if saw_fault is None:
+        print("  firmware          never saw the fault bit")
+    else:
+        print(f"  firmware saw it   frame {saw_fault.frame}")
+    print(f"  clears issued     {clears}")
+    print(f"  phases            {' -> '.join(phases)}")
+    latched_text = f"yes at frame {latched.frame}" if latched else "no"
+    print(f"  latched off       {latched_text}")
+    print(f"  back to running   {'yes' if recovered else 'no'}")
+
+    return {
+        "trip_frame": float(trip.frame) if trip else -1.0,
+        "peak": peak,
+        "clears": float(clears),
+        "latched": 1.0 if latched else 0.0,
+    }
+
+
 def main() -> int:
     wanted = sys.argv[1:] or None
     cases = [c for c in build_cases()
@@ -438,6 +562,8 @@ def main() -> int:
                   v_batt_v=case.v_batt)
         if case.reporter == "current":
             results[case.key] = report_current(case, log)
+        elif case.reporter == "fault":
+            results[case.key] = report_fault(case, log)
         else:
             results[case.key] = report(case, log)
         write_csv(log, Path(f"logs/stimulus_{case.key}.csv"))
