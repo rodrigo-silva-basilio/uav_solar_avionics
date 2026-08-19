@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
+from src.analysis import cv_loop_model as m
 from src.hitl.hitl_plant import Plant, PlantParams
 from src.hitl.pv_source import PvArray
 
@@ -218,6 +221,98 @@ def test_hardware_comparator() -> None:
     check(not plant.fault_latched, "stays clear once the demand is sane")
 
 
+def test_poles_match_the_control_model() -> None:
+    """The last independent check: does this plant have the poles the
+    control column designed against?
+
+    Everything else here tests the plant against itself or against algebra
+    taken from the same three equations. This compares it with a separate
+    description of the same converter -- src/analysis/cv_loop_model.py --
+    written for a different purpose and never reconciled with it. Two
+    descriptions of one circuit that nobody cross-checks is documented debt;
+    this pays it.
+
+    The control model has two states, v_pv and i_L, with the bus assumed
+    stiff. This plant has three. So the check is twofold: two of the three
+    eigenvalues must be the LC pair the control model predicts, and the
+    third -- the bus -- must sit far enough away that treating it as stiff
+    was fair. If the second half fails, the phase margins are describing a
+    converter that does not exist.
+    """
+    print("poles against the control model")
+
+    duty = 0.512
+    base = Plant(i_trip_a=math.inf)
+    settle(base, duty, 0.2)
+    x0 = np.array([base.v_pv, base.i_l, base.v_bus])
+
+    def one_step(x: np.ndarray) -> np.ndarray:
+        p = Plant(i_trip_a=math.inf)
+        p.v_pv, p.i_l, p.v_bus = float(x[0]), float(x[1]), float(x[2])
+        p.step(duty, True)
+        return np.array([p.v_pv, p.i_l, p.v_bus])
+
+    jac = np.zeros((3, 3))
+    for j in range(3):
+        h = 1e-6 * max(abs(x0[j]), 1.0)
+        e = np.zeros(3)
+        e[j] = h
+        jac[:, j] = (one_step(x0 + e) - one_step(x0 - e)) / (2 * h)
+
+    discrete = np.linalg.eigvals(jac)
+    continuous = np.log(discrete.astype(complex)) / base.dt_s
+
+    # Small-signal conductance of the array at the operating point, by
+    # difference on the same curve the plant integrates.
+    h = 1e-4
+    g = -(base.array.current(base.v_pv + h)
+          - base.array.current(base.v_pv - h)) / (2 * h)
+
+    # Denominator of P(s) in cv_loop_model, with Y(s) = s*CIN.
+    #
+    # Two versions of it, and the difference is the finding. cv_loop_model
+    # assumes a stiff bus, so the inductor branch carries R_L alone. It is
+    # not stiff at the LC resonance: 1/(w*C_out) is 0.32 ohm there against
+    # r_batt at 0.05, so the battery resistance dominates the bus impedance
+    # and the branch really carries R_L + r_batt, which is 3.2 times more
+    # resistive damping.
+    #
+    # So the plant is checked against the augmented model, and the stiff-bus
+    # one is checked for being conservative rather than for being right.
+    def wn_zeta(r):
+        a2 = m.L * m.CIN
+        a1 = m.CIN * r + g * m.L
+        a0 = g * r + duty ** 2
+        return math.sqrt(a0 / a2), a1 / (2 * math.sqrt(a2 * a0))
+
+    wn, zeta = wn_zeta(m.RL_TYP + Plant().params.r_batt_ohm)
+    _, zeta_stiff = wn_zeta(m.RL_TYP)
+
+    order = np.argsort(np.abs(continuous.real))
+    lc = continuous[order[:2]]
+    bus = continuous[order[2]]
+
+    wn_num = float(np.mean(np.abs(lc)))
+    zeta_num = float(-np.mean(lc.real) / wn_num)
+
+    check(abs(wn_num - wn) / wn < 0.05,
+          "resonant frequency agrees within 5 per cent",
+          f"{wn_num / (2 * math.pi):.1f} Hz, model {wn / (2 * math.pi):.1f} Hz")
+    check(abs(zeta_num - zeta) / zeta < 0.05,
+          "damping agrees within 5 per cent",
+          f"{zeta_num:.4f}, model {zeta:.4f}")
+    check(zeta_stiff < zeta_num,
+          "and the stiff-bus model errs on the safe side",
+          f"stiff bus {zeta_stiff:.4f} against {zeta_num:.4f} actual, so the "
+          f"phase margins are conservative")
+
+    separation = abs(bus.real) / wn_num
+    check(separation > 3.0,
+          "the bus pole is separated enough to call the bus stiff",
+          f"{abs(bus.real) / (2 * math.pi):.0f} Hz, {separation:.1f}x the "
+          f"LC pair")
+
+
 def main() -> int:
     test_steady_state_matches_the_closed_form()
     test_power_conservation()
@@ -227,6 +322,7 @@ def main() -> int:
     test_thermal_rise_matches_the_datasheet()
     test_open_circuit_and_darkness()
     test_hardware_comparator()
+    test_poles_match_the_control_model()
     print(f"\n{'FAILURES PRESENT' if failures else 'all checks passed'}")
     return 1 if failures else 0
 
