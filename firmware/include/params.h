@@ -206,7 +206,26 @@
  * ---------------------------------------------------------------------- */
 
 /** NTC on the inductor. Current limit derates linearly between these, then
- *  faults. Provisional: not yet checked against the component datasheets. */
+ *  faults.
+ *
+ *  Checked 20 August. The Wuerth high-current inductor family is rated to
+ *  +125 C total, self-heating included, so the 110 C fault keeps 15 K of
+ *  margin. Against the datasheet rise of 50 K at the 19.3 A rated current,
+ *  scaled as current squared:
+ *
+ *    14.0 A at 40 C ambient -> 66 C, 24 K below the derate threshold
+ *    19.3 A at 40 C ambient -> 90 C, exactly at it
+ *
+ *  So the ramp never engages inside the operating envelope, and starts
+ *  precisely where rated current in the hottest plausible ambient would
+ *  put the part.
+ *
+ *  What is NOT checked, and cannot be until the bench: the NTC sits on the
+ *  inductor and derates the whole board. The MOSFETs and the LM5164 have
+ *  their own junction limits and nothing measures them. These thresholds
+ *  are a proxy resting on an unverified relationship between inductor
+ *  surface temperature and semiconductor junction temperature. Confirm on
+ *  the thermal envelope run before treating them as final. */
 #define T_DERATE_START_C        90.0f
 #define T_DERATE_END_C          110.0f
 #define T_FAULT_C               110.0f

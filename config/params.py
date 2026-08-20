@@ -63,7 +63,21 @@ CELL_TC_P_PER_C: float = -0.0032  # relative power, per degC
 # bus decision), Voc(-20 C) = 64.3 V: 15.7 V margin to INA240 (80 V), 35.7 V
 # to the 100 V MOSFET. Electrical design holds for any N <= 96.
 N_CELLS: int = 84
-ARRAY_CELL_AREA_M2: float = N_CELLS * CELL_AREA_M2   # 1.288 m2 = 86% of 1.5 m2 wing
+ARRAY_CELL_AREA_M2: float = N_CELLS * CELL_AREA_M2   # 1.288 m2
+# The earlier note here read "86 % of 1.5 m2 wing". Both halves were
+# unsourced: no wing area is defined anywhere in this file, nothing in the
+# model reads one, and the percentage was therefore an orphan claim.
+#
+# The airframe is the AtlantikSolar wing, which flew 88 SunPower E60 cells
+# -- the same 125 mm pseudo-square family as the C60 -- on the 81-hour
+# record flight (Oettershagen et al., ETH Zurich). 84 cells is four fewer
+# than a demonstrated layout, so the packing premise is conservative
+# against a flown aircraft rather than optimistic.
+#
+# Sensitivity, measured 20 August: dropping the array to 1.125 m2 costs
+# 471 Wh over the window and turns 2016 and 2017 from persisting to not.
+# That is twice the largest declared model uncertainty, so the number
+# matters even though the premise now looks safe.
 ETA_MISMATCH_WIRING: float = 0.97  # engineering allowance, declared, not measured.
                                    # Replaces PACKING_EFFICIENCY, which conflated
                                    # geometry, cell temperature and MPPT (derived
