@@ -117,7 +117,13 @@ def main() -> None:
 
     ghi, temp = fetch_year(params.PVGIS_START_YEAR)
     day_rows = [(f"day {d}", run_window(ghi, temp, d, n)) for d in args.days]
-    _print_table(f"START DAY (a decision), year {params.PVGIS_START_YEAR}",
+    # One year only, so season and weather are not separated here. The drop
+    # from 63.8 W at day 243 to 36.7 at day 258 is far steeper than the
+    # fortnight of declination can explain: most of it is the weather that
+    # particular week. Read this table as a decision aid, not as a seasonal
+    # curve; the year table below is what carries the spread.
+    _print_table(f"START DAY (a decision), year {params.PVGIS_START_YEAR} "
+                 f"only -- season and weather not separated",
                  day_rows)
     print("\nspread across start days:")
     _spread(day_rows, "unmet_wh")
