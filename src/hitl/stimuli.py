@@ -192,6 +192,33 @@ def build_cases() -> list[Case]:
                      "1000 W/m2"),
     ))
 
+    # ---- (d3) the same, with the floor raised --------------------------
+    # Case (d2) attributes 2.31 points to the voltage loop settling in
+    # 20.8 ms against a 10 ms tracker period. Part of that belongs
+    # somewhere else: the ramp bottoms out at 15 W/m2, where the array
+    # gives about 3 W and the power difference between two 0.25 V steps
+    # falls below what the tracker can measure. That is a plateau, not a
+    # slow loop, and mppt.c holds direction rather than reversing only when
+    # both readings are under P_ZERO_W, which they are not here.
+    #
+    # Same stimulus, same rate, floor at 50 W/m2 instead of 15. Whatever
+    # difference remains between this and (d2) is the plateau; whatever
+    # this still loses against case (b) is the loop.
+    settle = settle_frames_for(100.0, 60.0)
+    down = up = 4_000
+    hold = 5_000
+    cases.append(Case(
+        key="low_harsh_floor",
+        title="(d3) low irradiance, cloud-edge rate, floor at 50 W/m2",
+        irradiance=100.0, temperature=60.0, ambient=40.0,
+        settle_frames=settle, disturb_frames=down + hold + up,
+        tail_frames=5_000,
+        scenario=make_ramp(CLOUD_RATE, 100.0, 0.50,
+                           settle, down, hold, up),
+        expectation=("compare against (d2), which is the same run with the "
+                     "floor at 15 W/m2, and against (b) at full sun"),
+    ))
+
     # ---- (c) partial shading ---------------------------------------------
     # The matrix asked whether P&O locks onto a local maximum. The static
     # analysis says the classic lock-up does not arise in this envelope:
