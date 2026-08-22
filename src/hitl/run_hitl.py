@@ -35,6 +35,7 @@ the model is valid in.
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import subprocess
 import sys
@@ -125,7 +126,13 @@ class MaxPowerCache:
         self._specific: list[float] = []
 
     def _build(self, temp_c: float) -> None:
-        probe = PvArray(temperature_c=temp_c)
+        # Derived from the array being simulated rather than built fresh.
+        # With a uniform array the two are the same; with a shaded one they
+        # are not, and a denominator taken from the uniform curve would put
+        # the tracking figure near 50 per cent with the tracker doing
+        # nothing wrong. This is the denominator of the headline number.
+        probe = copy.copy(self._array)
+        probe.temperature_c = temp_c
         step = self.GRID_MAX_W / (self.GRID_POINTS - 1)
         self._g = [i * step for i in range(self.GRID_POINTS)]
         self._specific = []
@@ -205,7 +212,8 @@ def run(frames: int,
         ambient_c: float,
         scenario=None,
         progress: bool = True,
-        v_batt_v: float = 24.0) -> list[Sample]:
+        v_batt_v: float = 24.0,
+        array=None) -> list[Sample]:
     """Exchange `frames` frames with the firmware and return the log.
 
     `scenario` is called once per frame as scenario(frame, array, plant) and
@@ -215,7 +223,10 @@ def run(frames: int,
     if not BINARY.exists():
         raise SystemExit(f"{BINARY} not built. Run: make -C firmware")
 
-    array = PvArray(irradiance=irradiance, temperature_c=temperature_c)
+    array = array if array is not None else PvArray(
+        irradiance=irradiance, temperature_c=temperature_c)
+    array.irradiance = irradiance
+    array.temperature_c = temperature_c
     # The battery voltage is a parameter because the current limit is out of
     # reach at 24 V: the array cannot deliver 14 A into a charged pack
     # anywhere in the envelope. Cases (f) and (g) run at the 6S floor.
