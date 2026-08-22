@@ -66,18 +66,31 @@ N_CELLS: int = 84
 ARRAY_CELL_AREA_M2: float = N_CELLS * CELL_AREA_M2   # 1.288 m2
 # The earlier note here read "86 % of 1.5 m2 wing". Both halves were
 # unsourced: no wing area is defined anywhere in this file, nothing in the
-# model reads one, and the percentage was therefore an orphan claim.
+# model reads one, and the percentage was therefore an orphan claim
+# propping up the single most sensitive axis of the whole energy model.
 #
-# The airframe is the AtlantikSolar wing, which flew 88 SunPower E60 cells
-# -- the same 125 mm pseudo-square family as the C60 -- on the 81-hour
-# record flight (Oettershagen et al., ETH Zurich). 84 cells is four fewer
-# than a demonstrated layout, so the packing premise is conservative
-# against a flown aircraft rather than optimistic.
+# Sourced 20 August against the primary reference. The airframe is the
+# AtlantikSolar wing. Oettershagen, "High-Fidelity Solar Power Income
+# Modeling for Solar-Electric UAVs" (ETH Zurich, arXiv:1703.07385),
+# Table 1, gives the six solar module areas of the AS-2:
 #
-# Sensitivity, measured 20 August: dropping the array to 1.125 m2 costs
-# 471 Wh over the window and turns 2016 and 2017 from persisting to not.
-# That is twice the largest declared model uncertainty, so the number
-# matters even though the premise now looks safe.
+#     A[1,3,4,6] = 0.184 m2  (x4)
+#     A[2,5]     = 0.307 m2  (x2)   ->  1.350 m2
+#
+# which closes with 88 cells x 0.015333 = 1.349 m2. The same report names
+# the cells as SunPower E60 (section 2.2, and the SunPower 2013 datasheet
+# in its bibliography); Parada 2016 section 1.4 calls them C60 and is
+# wrong, though both are the same 125 mm pseudo-square family.
+#
+# This array is 1.288 m2, i.e. 95.4 % of an area demonstrated over an
+# 81.5-hour continuous flight on that wing. The packing premise is
+# therefore conservative against flown hardware, not optimistic.
+#
+# Sensitivity, measured 20 August: dropping the array to 1.125 m2 -- the
+# 75 % that Saloio et al. 2023 assume -- costs 471 Wh over the window and
+# turns 2016 and 2017 from persisting to not. That is twice the largest
+# declared model uncertainty, so the number matters even though the
+# premise now looks safe.
 ETA_MISMATCH_WIRING: float = 0.97  # engineering allowance, declared, not measured.
                                    # Replaces PACKING_EFFICIENCY, which conflated
                                    # geometry, cell temperature and MPPT (derived
@@ -91,8 +104,20 @@ ETA_CAMBER: float = 0.958  # baseline 2020; see camber_factor.py.
 
 # --- Cell temperature (NOCT model) ---
 # The actual fix: cell temperature was previously unmodeled, hidden inside
-# the 0.83 fudge. NOCT 45 C is module-typical; wing-laminated cells may run
-# hotter or cooler (report limitation, Level 1.5 note).
+# the 0.83 fudge. NOCT 45 C is module-typical.
+#
+# Known to be pessimistic, and by how much. NOCT is defined at 1 m/s wind;
+# this wing cruises at 8 to 10 m/s, and forced convection is exactly what
+# the definition excludes. At 1000 W/m2 this model gives a 31.2 K rise,
+# while AtlantikSolar measured about 12 K in flight at cruise speed near
+# peak insolation on a comparable wing-mounted array (Oettershagen,
+# arXiv:1703.07385, eq. 10). At 0.3 %/K the 19.2 K gap is 5.8 % of
+# harvest, or roughly 356 Wh over the window -- larger than any declared
+# model uncertainty, and on the safe side.
+#
+# Deliberately not changed to 12 K: one flight point is not a curve, and
+# the ambient and altitude differ. A model known to be pessimistic by a
+# stated amount is worth more than one that happens to be right.
 NOCT_C: float = 45.0
 
 # --- PVGIS (v1 hourly irradiance) ---
