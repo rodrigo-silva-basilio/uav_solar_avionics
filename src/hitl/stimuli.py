@@ -29,11 +29,15 @@ import sys
 from dataclasses import dataclass
 from typing import Callable
 
-from src.hitl.run_hitl import (FRAMES_PER_SECOND, MPPT_EVERY, Sample,
+from src.hitl.run_hitl import (FRAMES_PER_SECOND, MPPT_EVERY,
+                               V_REF_MIN_V, Sample,
                                frames_to_reach_peak, run, tracking_efficiency,
                                write_csv)
 from src.hitl.hitl_plant import I_TRIP_A
 from src.hitl.pv_source import PvArray
+from src.hitl.shaded_pv_source import ShadedPvArray
+from src.analysis.pdu_shading import cell_irradiance
+import numpy as np
 
 from pathlib import Path
 
@@ -62,6 +66,7 @@ class Case:
     expectation: str
     v_batt: float = 24.0
     reporter: str = "tracking"
+    array_factory: Callable | None = None
 
     @property
     def frames(self) -> int:
@@ -186,6 +191,42 @@ def build_cases() -> list[Case]:
         expectation=("compare against case (b), which is this stimulus at "
                      "1000 W/m2"),
     ))
+
+    # ---- (c) partial shading ---------------------------------------------
+    # The matrix asked whether P&O locks onto a local maximum. The static
+    # analysis says the classic lock-up does not arise in this envelope:
+    # either the global peak is the high-voltage one, which a tracker
+    # descending from Voc meets first, or it sits below V_REF_MIN_V and no
+    # tracker can reach it. So the case measures two things instead: that
+    # the tracker does find the best reachable peak, and what the clamp
+    # costs when the global one is out of bounds.
+    #
+    # Three depths, chosen from the curve rather than round numbers. The
+    # global peak crosses from 51 V to 24 V between an outer panel at 0.45
+    # and at 0.44, so 0.60 is comfortably above it, 0.44 is on it, and 0.20
+    # is well below. Each runs on both bypass topologies, because aligning
+    # the groups with the panels is the recommendation that comes out of
+    # pdu_shading and this is where it gets tested against firmware.
+    for level, depth in [(0.60, "shallow"), (0.44, "at the step"),
+                         (0.20, "deep")]:
+        for n_groups, topo in [(2, "2x42"), (3, "3x28")]:
+            def factory(lv=level, ng=n_groups):
+                return ShadedPvArray(
+                    cell_irradiance(np.array([1.0, 1.0, lv])), n_groups=ng)
+            settle = 2 * (1000 + frames_to_reach_peak(factory()))
+            cases.append(Case(
+                key=f"shade_{int(level * 100)}_{topo}",
+                title=(f"(c) partial shading, outer panel at {level:.2f}, "
+                       f"{topo} bypass ({depth})"),
+                irradiance=1000.0, temperature=25.0, ambient=25.0,
+                settle_frames=settle, disturb_frames=0,
+                tail_frames=20_000,
+                scenario=None,
+                expectation=("does the tracker find the best peak it is "
+                             "allowed to reach, and what does the clamp cost"),
+                reporter="shading",
+                array_factory=factory,
+            ))
 
     # ---- (f) and (g) current limit ---------------------------------------
     # One run covers both: the limit cannot be released before it has
@@ -440,6 +481,95 @@ def report_current(case: Case, log: list[Sample]) -> dict[str, float]:
             "overshoot": rebound - steady_release}
 
 
+def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
+    """Case (c): which peak the firmware settles on, not just what it lost.
+
+    The distinction is the whole point. Two mechanisms can cost power here
+    and they need different answers: the tracker climbing the wrong hill is
+    an algorithm problem, and the global peak sitting below V_REF_MIN_V is a
+    constant problem. A figure that only reports efficiency attributes both
+    to the tracker.
+    """
+    array = case.array_factory()
+    array.irradiance = case.irradiance
+    array.temperature_c = case.temperature
+    peaks = array.local_maxima(min_prominence_w=5.0)
+    p_global, v_global = array.maximum_power()
+
+    # The best the firmware is allowed to reach, given the clamp. Anything
+    # between this and the global peak is the constant's doing, not the
+    # tracker's.
+    v_curve, i_curve = array._curve()
+    p_curve = v_curve * i_curve
+    allowed = v_curve >= V_REF_MIN_V
+    p_reachable = float(p_curve[allowed].max()) if allowed.any() else 0.0
+
+    tail = log[-5_000:]
+    v_settled = sum(s.v_pv for s in tail) / len(tail)
+    p_settled = sum(s.p_array_w for s in tail) / len(tail)
+    at_min = sum(1 for s in tail if "at_d_min" in s.flags) / len(tail)
+    ref_min = sum(1 for s in tail
+                  if abs(s.v_ref - V_REF_MIN_V) < 0.01) / len(tail)
+
+    # Which of the peaks it landed on, by voltage.
+    nearest = min(peaks, key=lambda q: abs(q[0] - v_settled)) if peaks else None
+
+    print(f"\n{case.title}")
+    print(f"  {case.expectation}")
+    print()
+    print(f"  bypass groups     {array.n_groups} x {84 // array.n_groups}")
+    print(f"  peaks in the P-V  {len(peaks)}")
+    for v, pw in peaks:
+        mark = "  <- global" if abs(pw - p_global) < 1e-6 else ""
+        reach = "" if v >= V_REF_MIN_V else "   (below V_REF_MIN_V)"
+        print(f"      {v:6.1f} V{pw:9.1f} W{mark}{reach}")
+    print()
+    print(f"  global peak       {p_global:.1f} W at {v_global:.1f} V")
+    print(f"  reachable peak    {p_reachable:.1f} W "
+          f"(above the {V_REF_MIN_V:.0f} V clamp)")
+    print(f"  settled at        {v_settled:.1f} V, {p_settled:.1f} W")
+    if nearest:
+        print(f"  nearest peak      {nearest[0]:.1f} V, {nearest[1]:.1f} W")
+    print()
+    # The two losses, separated.
+    lost_clamp = p_global - p_reachable
+    lost_track = max(0.0, p_reachable - p_settled)
+    print(f"  lost to the clamp {lost_clamp:7.1f} W "
+          f"({100 * lost_clamp / p_global:5.1f} % of global)")
+    print(f"  lost to tracking  {lost_track:7.1f} W "
+          f"({100 * lost_track / p_global:5.1f} % of global)")
+    print(f"  capture           {100 * p_settled / p_global:5.1f} % of global, "
+          f"{100 * p_settled / max(p_reachable, 1e-9):5.1f} % of reachable")
+    print()
+    print(f"  v_ref at the floor {100 * ref_min:5.1f} % of settled frames")
+    print(f"  duty at d_min      {100 * at_min:5.1f} %")
+    flags = sorted({f for s in log for f in s.flags.split("|") if f})
+    print(f"  flags seen        {', '.join(flags)}")
+
+    # Judged on where it landed, not on how much it got. With two peaks of
+    # similar height the tracker can settle on the local one and still score
+    # 99.8 per cent, which is a coincidence of the curve rather than a
+    # success: shade_60_3x28 does exactly that. Comparing voltages says
+    # which hill it climbed.
+    on_global = (nearest is not None
+                 and abs(nearest[0] - v_global) < 1.0
+                 and abs(v_settled - v_global) < 2.0)
+    if on_global:
+        verdict = "settled on the global peak"
+    elif p_reachable < p_global - 1e-6 and abs(v_settled - v_global) > 2.0:
+        verdict = ("settled on the best reachable peak; the global one is "
+                   "below the clamp")
+    else:
+        verdict = (f"LOCKED ON A LOCAL PEAK at {v_settled:.1f} V; the global "
+                   f"one is at {v_global:.1f} V and is reachable")
+    print(f"  verdict           {verdict}")
+
+    return {"capture_global": 100 * p_settled / p_global,
+            "capture_reachable": 100 * p_settled / max(p_reachable, 1e-9),
+            "lost_clamp_w": lost_clamp, "lost_track_w": lost_track,
+            "peaks": float(len(peaks))}
+
+
 def report(case: Case, log: list[Sample]) -> dict[str, float]:
     settled = log[:case.settle_frames]
     disturbed = log[case.settle_frames:case.settle_frames + case.disturb_frames]
@@ -559,11 +689,15 @@ def main() -> int:
               f"settling for the first {case.settle_frames}")
         log = run(case.frames, case.irradiance, case.temperature,
                   case.ambient, scenario=case.scenario, progress=False,
-                  v_batt_v=case.v_batt)
+                  v_batt_v=case.v_batt,
+                  array=(case.array_factory() if case.array_factory
+                         else None))
         if case.reporter == "current":
             results[case.key] = report_current(case, log)
         elif case.reporter == "fault":
             results[case.key] = report_fault(case, log)
+        elif case.reporter == "shading":
+            results[case.key] = report_shading(case, log)
         else:
             results[case.key] = report(case, log)
         write_csv(log, Path(f"logs/stimulus_{case.key}.csv"))

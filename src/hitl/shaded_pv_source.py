@@ -137,15 +137,33 @@ class ShadedPvArray:
         floor = -10.0 * self.photocurrent
         v_oc = float(v.max())
         if v_terminal >= v_oc:
-            # Linear past Voc, at the local slope, so the function stays
-            # monotonic and finite.
-            k = max(1, int(0.02 * len(v)))
-            dv = v[-1] - v[-1 - k]
-            di = i[-1] - i[-1 - k]
-            slope = di / dv if abs(dv) > 1e-12 else -1.0
-            out = float(i[-1]) + slope * (v_terminal - v_oc)
+            # Past open circuit the diode conducts hard and the current runs
+            # away exponentially. The plant transiently visits voltages the
+            # array cannot hold, so this follows pv_source rather than
+            # extrapolating the local slope: a slope taken from a curve that
+            # is already flat near Voc gives a weak reverse current, which
+            # does not oppose the input capacitor charging and lets v_pv run
+            # to hundreds of volts. Same numerical guard, same floor.
+            #
+            # The exponential is per group, since a bypassed group clamps at
+            # the diode drop and does not conduct in reverse; using the
+            # brightest group is the conservative choice.
+            # The curve is sampled in increasing current, so open circuit
+            # is at index 0 and not at the end: i[-1] is near Isc. Taking
+            # the wrong end left the current pinned at +Isc above Voc, which
+            # is the array delivering power it does not have.
+            k_oc = int(np.argmax(v))
+            excess = (v_terminal - v_oc) / self.n_cells
+            arg = excess / (N_IDEALITY * VT)
+            if arg > 30.0:
+                return floor
+            out = float(i[k_oc]) - I_SAT * (np.exp(arg) - 1.0)
             return out if out > floor else floor
         if v_terminal <= float(v.min()):
+            # Below the sampled range the string is effectively shorted, so
+            # the current is the one at minimum voltage. Held rather than
+            # extrapolated: nothing in the converter goes there, and a
+            # monotonic constant is what an integrator crossing needs.
             return float(i[int(np.argmin(v))])
         order = np.argsort(v)
         return float(np.interp(v_terminal, v[order], i[order]))

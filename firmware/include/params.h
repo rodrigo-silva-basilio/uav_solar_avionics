@@ -170,6 +170,25 @@
 
 /** Reference limits [V]. Below the low-irradiance MPP of 35 to 38 V, and
  *  below Voc at -20 C of 64.3 V. */
+/** Lower reference limit [V].
+ *
+ *  Derived from the duty headroom, not chosen. Below V_bus/D_MAX the lower
+ *  duty clamp meets the upper one and the converter loses authority: at
+ *  25.2 V and D_MAX 0.90 that is 28.0 V, where the current at D_MAX is
+ *  exactly zero. 30 V keeps the loop clear of it with 2 V to spare.
+ *
+ *  An earlier justification read "only bites below 20 W/m2, where the array
+ *  gives 3.6 W". That was computed on a uniform array and does not hold
+ *  under partial shading: with bypass groups aligned to the panels, the
+ *  global peak sits at 30.0 V at 45 C and 26.2 V at 60 C with the array
+ *  still delivering 187 W. The duty-headroom argument is the one that
+ *  survives; see docs/constants_check.md section 1.
+ *
+ *  The true limit moves with the bus, from 22.2 V at the 6S floor to 28.0 V
+ *  charged, so this fixed value spends up to 5.8 V of headroom. Making it
+ *  dynamic is not done until case (c) shows the clamp actually bites in
+ *  firmware.
+ */
 #define V_REF_MIN_V             30.0f
 #define V_REF_MAX_V             62.0f
 
