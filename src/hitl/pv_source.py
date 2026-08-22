@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 
-from pdu_shading import (CELL_ISC, I_SAT, N_CELLS, N_IDEALITY, VT,
+from src.analysis.pdu_shading import (CELL_ISC, I_SAT, N_CELLS, N_IDEALITY, VT,
                         cell_voltage)
 
 # Temperature coefficients, per cell, from the C60 datasheet.

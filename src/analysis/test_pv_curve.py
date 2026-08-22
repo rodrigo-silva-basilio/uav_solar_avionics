@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from pdu_shading import (CELL_ISC, N_CELLS, make_groups, pv_curve,
+from src.analysis.pdu_shading import (CELL_ISC, N_CELLS, make_groups, pv_curve,
                          string_voltage)
 
 N_POINTS = 2000
