@@ -395,6 +395,17 @@ def write_csv(log: list[Sample], path: Path) -> None:
                   "t_ind_c",
                   "irradiance", "p_array_w", "p_available_w", "phase",
                   "flags", "isr_cycles"]
+        # Formatting is not checked here and has bitten once. Irradiance
+        # was written at one decimal, which is finer than the step at 1000
+        # W/m2 and coarser than it at 100: the same compounding ramp came
+        # out smooth in one run and as stairs in the other, and any analysis
+        # that classified frames by whether irradiance changed counted a
+        # quarter of the real ones. The tracking figures were never
+        # affected, since power is written at four decimals, but three
+        # separate readings of the ramp were wrong before that showed up.
+        # The smallest step in the matrix is the manoeuvre at 0.0026 per
+        # cent per frame, or 2.6 mW/m2 at 100 W/m2.
+        #
         # This header, the row built below and the Sample fields are three
         # copies of one truth. Per-column formatting is why the lists are
         # written out rather than generated, but nothing enforced that they
@@ -415,7 +426,7 @@ def write_csv(log: list[Sample], path: Path) -> None:
                              f"{s.v_bus:.4f}", f"{s.i_out_sensor:.4f}",
                              f"{s.i_l_true:.4f}", int(s.fault_latched),
                              f"{s.t_ind_c:.3f}",
-                             f"{s.irradiance:.1f}", f"{s.p_array_w:.4f}",
+                             f"{s.irradiance:.6f}", f"{s.p_array_w:.4f}",
                              f"{s.p_available_w:.4f}", s.phase, s.flags,
                              s.isr_cycles])
 
