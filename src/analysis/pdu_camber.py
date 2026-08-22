@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from pdu_shading import (CELL_ISC, DIHEDRAL_DEG, N_CELLS, N_PANELS,
+from src.analysis.pdu_shading import (CELL_ISC, DIHEDRAL_DEG, N_CELLS, N_PANELS,
                          make_groups, panel_irradiance, pv_curve)
 
 CELLS_PER_PANEL = N_CELLS // N_PANELS
