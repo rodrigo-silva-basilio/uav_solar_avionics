@@ -192,6 +192,27 @@
 #define V_REF_MIN_V             30.0f
 #define V_REF_MAX_V             62.0f
 
+/** Global sweep step [V].
+ *
+ *  Coarse on purpose. The sweep only has to say which hill is tallest;
+ *  MPPT_STEP_V refines the summit afterwards. 1 V over the 32 V range is
+ *  33 points, and a P-V peak is several volts wide. */
+#define MPPT_SWEEP_STEP_V       1.0f
+
+/** Tracker periods held at each sweep point.
+ *
+ *  Derived, not chosen. The voltage loop settles in 20.8 ms at low
+ *  irradiance against a tracker period of 10 ms, so sampling one period
+ *  after the step would measure the transient and not the curve -- the
+ *  mechanism case (d2) exposed. Four periods is 40 ms, 1.9x the settling
+ *  time, and puts a full sweep at 33 x 40 ms = 1.32 s.
+ *
+ *  Low irradiance is the governing case and not a corner: partial shading
+ *  happens at low sun elevation. Three periods would do for the HITL cases,
+ *  where the peaks differ by 49 W and no plausible lag reorders them, but
+ *  on the bench the curve is unknown and so is the separation. */
+#define MPPT_SWEEP_DWELL        4u
+
 /* -------------------------------------------------------------------------
  * Protection
  * ---------------------------------------------------------------------- */

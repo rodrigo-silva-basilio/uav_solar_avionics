@@ -20,6 +20,14 @@ typedef struct {
     float p_prev;     /**< Array power at the previous perturbation [W] */
     float direction;  /**< +1 or -1, the sense of the last step */
     bool  primed;     /**< Whether p_prev holds a real measurement yet */
+
+    /* Global sweep. Perturb and observe climbs the hill it starts on, and
+     * with a bypass diode conducting the P-V curve has more than one. */
+    bool     sweeping;      /**< A sweep is running */
+    bool     sweep_pending; /**< A sweep is requested for the next step */
+    unsigned dwell;         /**< Tracker periods left at the present point */
+    float    best_v;        /**< Best reference seen so far this sweep [V] */
+    float    best_p;        /**< Array power there [W] */
 } mppt_state_t;
 
 /**
@@ -38,5 +46,25 @@ void mppt_init(mppt_state_t *s, float v_start);
  * synthetic curve with no measurement structure involved.
  */
 float mppt_step(mppt_state_t *s, float p_now);
+
+/**
+ * @brief Ask for a global sweep at the next perturbation.
+ *
+ * The caller owns the policy, because the tracker cannot see the conditions
+ * that make a sweep pointless or misleading: darkness, and the current loop
+ * holding the panel off its commanded reference. A request made while a
+ * sweep is running is dropped rather than queued; a periodic caller simply
+ * asks again next period.
+ */
+void mppt_request_sweep(mppt_state_t *s);
+
+/**
+ * @brief Whether a sweep is in progress.
+ *
+ * For logging. The harvest given up during a sweep belongs inside the
+ * tracking efficiency, not excluded from it -- an efficiency that ignores
+ * the cost of its own mitigation is not the efficiency of the system.
+ */
+bool mppt_sweeping(const mppt_state_t *s);
 
 #endif /* MPPT_H */
