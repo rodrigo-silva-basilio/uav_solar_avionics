@@ -213,6 +213,22 @@
  *  on the bench the curve is unknown and so is the separation. */
 #define MPPT_SWEEP_DWELL        4u
 
+/** Seconds between global sweeps.
+ *
+ *  Ten minutes. Periodic rather than triggered on a detected loss, because
+ *  the only signal the firmware has is the array power, and a drop in power
+ *  is what a cloud looks like too: there is no measurement that separates
+ *  the wrong hill from less sun. A periodic policy is analysable and its
+ *  cost is bounded by construction.
+ *
+ *  That cost is 1.32 s of sweeping in every 600, at an average of roughly
+ *  40 per cent of available power given up while sweeping, which is about
+ *  0.09 per cent of the harvest -- some 5 Wh over the seven-day window,
+ *  against 239 Wh of declared model uncertainty. The interval is set by
+ *  what the loss can be allowed to reach between sweeps, not by the cost of
+ *  sweeping. */
+#define SWEEP_INTERVAL_S        600.0f
+
 /* -------------------------------------------------------------------------
  * Protection
  * ---------------------------------------------------------------------- */
