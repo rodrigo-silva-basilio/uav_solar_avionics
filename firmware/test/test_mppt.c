@@ -197,6 +197,109 @@ static void test_stalls_on_a_power_plateau(void)
           "stays put where real power carries no gradient");
 }
 
+/* Two-peak array power, the shape a conducting bypass diode makes. The
+ * heights are the ones HITL case (c) measured on shade_20_3x28: a global
+ * peak of 186.9 W at 31.9 V, above the 30 V clamp and reachable, and a
+ * local one of 62.5 W at 51.0 V where perturb and observe settles. Using
+ * the measured numbers rather than invented ones means this test fails on
+ * the scenario that motivated the sweep. */
+static float two_peak_curve(float v)
+{
+    float a = (v - 31.9f) / 6.0f;
+    float b = (v - 51.0f) / 9.0f;
+    float pa = 186.9f * (1.0f - a * a);
+    float pb = 62.5f * (1.0f - b * b);
+    float p = pa > pb ? pa : pb;
+    return p > 0.0f ? p : 0.0f;
+}
+
+static void test_po_alone_locks_on_the_local_peak(void)
+{
+    mppt_state_t s;
+    printf("two peaks, without a sweep\n");
+    /* Descending from open circuit, which is what the cold start does. */
+    mppt_init(&s, V_REF_MAX_V);
+    for (int i = 0; i < 2000; i++) {
+        mppt_step(&s, two_peak_curve(s.v_ref));
+    }
+    check(fabsf(s.v_ref - 51.0f) < 2.0f * MPPT_STEP_V,
+          "perturb and observe settles on the local peak");
+    check(two_peak_curve(s.v_ref) < 100.0f,
+          "and gives up more than half the available power");
+}
+
+static void test_sweep_finds_the_taller_hill(void)
+{
+    mppt_state_t s;
+    printf("two peaks, with a sweep\n");
+    mppt_init(&s, V_REF_MAX_V);
+    for (int i = 0; i < 2000; i++) {
+        mppt_step(&s, two_peak_curve(s.v_ref));
+    }
+    mppt_request_sweep(&s);
+    check(!mppt_sweeping(&s), "a request does not start the sweep by itself");
+    mppt_step(&s, two_peak_curve(s.v_ref));
+    check(mppt_sweeping(&s), "the next step does");
+
+    /* 33 points at MPPT_SWEEP_DWELL periods each, then let P&O refine. */
+    for (int i = 0; i < 200; i++) {
+        mppt_step(&s, two_peak_curve(s.v_ref));
+    }
+    check(!mppt_sweeping(&s), "the sweep terminates");
+    check(fabsf(s.v_ref - 31.9f) < 3.0f * MPPT_STEP_V,
+          "and hands the tracker the global peak");
+    check(two_peak_curve(s.v_ref) > 180.0f,
+          "recovering the power the local peak gave up");
+}
+
+static void test_sweep_visits_the_floor_and_the_ceiling(void)
+{
+    mppt_state_t s;
+    int at_floor = 0, at_ceiling = 0, points = 0;
+    float last = -1.0f;
+    printf("sweep coverage\n");
+    mppt_init(&s, 45.0f);
+    mppt_step(&s, two_peak_curve(s.v_ref));
+    mppt_request_sweep(&s);
+    for (int i = 0; i < 400 ; i++) {
+        mppt_step(&s, two_peak_curve(s.v_ref));
+        if (!mppt_sweeping(&s)) {
+            break;
+        }
+        if (s.v_ref != last) {
+            points++;
+            last = s.v_ref;
+        }
+        if (fabsf(s.v_ref - V_REF_MIN_V) < 1e-6f) {
+            at_floor = 1;
+        }
+        if (fabsf(s.v_ref - V_REF_MAX_V) < 1e-6f) {
+            at_ceiling = 1;
+        }
+    }
+    check(at_ceiling, "the sweep samples the upper limit");
+    /* The reason the loop terminates on the value rather than on arithmetic
+     * done before the step: with any step size the floor is still visited. */
+    check(at_floor, "and the lower limit");
+    check(points == 33, "33 points, one per volt inclusive");
+}
+
+static void test_sweep_is_inert_until_asked(void)
+{
+    mppt_state_t a, b;
+    int same = 1;
+    printf("no sweep, no change\n");
+    mppt_init(&a, 55.0f);
+    mppt_init(&b, 55.0f);
+    for (int i = 0; i < 500; i++) {
+        float va = mppt_step(&a, curve(a.v_ref));
+        float vb = mppt_step(&b, curve(b.v_ref));
+        same &= (fabsf(va - vb) < 1e-9f);
+    }
+    check(same, "an unrequested sweep leaves the walk untouched");
+    check(!mppt_sweeping(&a), "and the tracker never reports sweeping");
+}
+
 int main(void)
 {
     test_first_step_takes_no_action();
@@ -206,6 +309,10 @@ int main(void)
     test_recovers_after_an_irradiance_change();
     test_walks_down_where_there_is_no_power();
     test_stalls_on_a_power_plateau();
+    test_po_alone_locks_on_the_local_peak();
+    test_sweep_finds_the_taller_hill();
+    test_sweep_visits_the_floor_and_the_ceiling();
+    test_sweep_is_inert_until_asked();
 
     printf("\n%s\n", failures ? "FAILURES PRESENT" : "all checks passed");
     return failures != 0;
