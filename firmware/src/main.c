@@ -18,6 +18,8 @@
 #include "supervisor.h"
 
 #define MPPT_TICKS       ((uint32_t)(MPPT_PERIOD_S / CONTROL_PERIOD_S + 0.5f))
+#define SWEEP_INTERVAL_TICKS \
+    ((uint32_t)(SWEEP_INTERVAL_S / CONTROL_PERIOD_S + 0.5f))
 #define SUPERVISOR_TICKS ((uint32_t)(1.0f / (SUPERVISOR_HZ * CONTROL_PERIOD_S) \
                                      + 0.5f))
 
@@ -60,6 +62,7 @@ int main(void)
     mppt_init(&mppt, V_REF_MAX_V);
 
     uint32_t tick = 0;
+    uint32_t since_sweep = 0;
     float v_ref = V_REF_MAX_V;
     bool pwm_on = false;
 
@@ -110,6 +113,40 @@ int main(void)
 
             hal_led_heartbeat((tick / SUPERVISOR_TICKS) & 1u);
             hal_led_fault(supervisor.phase == SUP_FAULT);
+        }
+
+        /* Ask for a global sweep on a timer. Perturb and observe climbs
+         * the hill it starts on, and a conducting bypass diode puts a
+         * taller one elsewhere on the curve: HITL case (c) gives up 66.6
+         * per cent on shade_20_3x28 without this.
+         *
+         * The counter is its own rather than a modulus of tick, so that a
+         * restart resets it: after a fault the tracker is reseeded from
+         * open circuit and a sweep immediately afterwards would measure a
+         * curve the loop has not settled onto.
+         *
+         * Two conditions guard it, and both are things the tracker cannot
+         * see for itself. The stage has to be switching, or a sweep would
+         * walk a reference nothing is following. And the array has to be
+         * delivering, or every point reads the same zero and the sweep
+         * would hand back its starting point having learnt nothing --
+         * P_ZERO_W is the same threshold mppt_step uses to decide a
+         * comparison carries information.
+         *
+         * There is deliberately no check on the current loop having
+         * authority. main cannot see which loop won the arbitration, that
+         * being settled inside control_step, and inventing a proxy here
+         * would be a second opinion about a decision made elsewhere. The
+         * cost of sweeping while the current limit binds is one wasted
+         * sweep, which the next one corrects. */
+        if (pwm_on && ++since_sweep >= SWEEP_INTERVAL_TICKS) {
+            since_sweep = 0;
+            if (m.v_pv * m.i_pv > P_ZERO_W) {
+                mppt_request_sweep(&mppt);
+            }
+        }
+        if (!pwm_on) {
+            since_sweep = 0;
         }
 
         if (pwm_on && tick % MPPT_TICKS == 0) {
