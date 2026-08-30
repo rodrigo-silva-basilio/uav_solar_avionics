@@ -20,7 +20,7 @@ MAGIC_FROM_MCU = 0xA5A5
 
 # Little endian, packed. Matches __attribute__((packed)) on Cortex-M and x86.
 RX_FORMAT = "<HH5fBH"   # magic, seq, five measurements, flags, crc
-TX_FORMAT = "<HHfffBBHH"  # magic, seq, duty, v_ref, i_limit, phase,
+TX_FORMAT = "<HHfffBHHH"  # magic, seq, duty, v_ref, i_limit, phase,
                          # flags, isr_cycles, crc
 
 RX_SIZE = struct.calcsize(RX_FORMAT)
@@ -34,6 +34,7 @@ FLAG_AT_D_MAX = 1 << 4
 FLAG_T_SENSOR_BAD = 1 << 5
 FLAG_PWM_ON = 1 << 6
 FLAG_FAULT_CLEAR = 1 << 7
+FLAG_SWEEPING = 1 << 8
 
 # Model to firmware
 RX_FLAG_FAULT = 1 << 0
@@ -78,7 +79,8 @@ class Reply:
                  ("latched", FLAG_LATCHED), ("at_d_min", FLAG_AT_D_MIN),
                  ("at_d_max", FLAG_AT_D_MAX),
                  ("t_sensor_bad", FLAG_T_SENSOR_BAD),
-                 ("pwm_on", FLAG_PWM_ON)]
+                 ("pwm_on", FLAG_PWM_ON),
+                 ("sweeping", FLAG_SWEEPING)]
         return [n for n, bit in names if self.flags & bit]
 
 

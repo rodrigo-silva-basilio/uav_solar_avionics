@@ -227,7 +227,14 @@
  *  against 239 Wh of declared model uncertainty. The interval is set by
  *  what the loss can be allowed to reach between sweeps, not by the cost of
  *  sweeping. */
+/*  Overridable at compile time so a HITL run can exercise the trigger
+ *  without simulating ten minutes: the stimuli last a few seconds, and the
+ *  interval is a parameter rather than physics. The path under test is the
+ *  real one -- counter, guards, request -- with only the clock shortened,
+ *  which is the same reasoning the HITL rests on throughout. */
+#ifndef SWEEP_INTERVAL_S
 #define SWEEP_INTERVAL_S        600.0f
+#endif
 
 /* -------------------------------------------------------------------------
  * Protection

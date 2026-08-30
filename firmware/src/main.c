@@ -24,14 +24,18 @@
                                      + 0.5f))
 
 /* Defined by hal_hitl.c only. Weak so a board build links without it. */
-void hitl_set_status(uint8_t phase, uint8_t flags, uint16_t isr_cycles,
+uint32_t hitl_sweep_interval_ticks(void) __attribute__((weak));
+
+void hitl_set_status(uint8_t phase, uint16_t flags, uint16_t isr_cycles,
                      float v_ref, float i_limit)
     __attribute__((weak));
 
-static uint8_t status_flags(const control_state_t *c,
-                            const supervisor_state_t *s)
+static uint16_t status_flags(const control_state_t *c,
+                             const supervisor_state_t *s,
+                             const mppt_state_t *t)
 {
-    uint8_t f = 0;
+    uint16_t f = 0;
+    if (mppt_sweeping(t))            { f |= HITL_FLAG_SWEEPING; }
     if (c->cc_active)                { f |= HITL_FLAG_CC_ACTIVE; }
     if (s->phase == SUP_FAULT)       { f |= HITL_FLAG_FAULT; }
     if (s->latched)                  { f |= HITL_FLAG_LATCHED; }
@@ -158,7 +162,7 @@ int main(void)
 
         if (hitl_set_status) {
             hitl_set_status((uint8_t)supervisor.phase,
-                            status_flags(&control, &supervisor), 0,
+                            status_flags(&control, &supervisor, &mppt), 0,
                             v_ref, supervisor.i_limit);
         }
         hal_write_duty(duty);
