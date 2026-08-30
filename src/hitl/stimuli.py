@@ -812,8 +812,9 @@ def main() -> int:
         if "manoeuvre" in tracking and "low" in tracking:
             drop = (tracking["manoeuvre"]["disturbed"]
                     - tracking["low"]["disturbed"])
-            print(f"\n  Case (d) costs {drop:.2f} points against case (a) "
-                  f"under the same stimulus.")
+            verb = "costs" if drop > 0 else "gains"
+            print(f"\n  Case (d) {verb} {abs(drop):.2f} points against "
+                  f"case (a) under the same stimulus.")
     return 0
 
 
