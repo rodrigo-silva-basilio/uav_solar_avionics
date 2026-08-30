@@ -188,6 +188,22 @@ void hal_precharge_bootstrap(void) { }
  * the supervisor sees through its measurements. There is no separate
  * comparator to report. */
 bool hal_fault_active(void) { return (g_rx.flags & HITL_RX_FLAG_FAULT) != 0u; }
+
+/* Read once, at first use. getenv on every control period would be a syscall
+ * inside the loop this harness exists to keep deterministic.
+ *
+ * Zero, and any board build, leaves main.c on the compiled-in interval. */
+uint32_t hitl_sweep_interval_ticks(void)
+{
+    static uint32_t cached;
+    static bool read_once;
+    if (!read_once) {
+        const char *s = getenv("HITL_SWEEP_INTERVAL_TICKS");
+        cached = (s != NULL) ? (uint32_t)strtoul(s, NULL, 10) : 0u;
+        read_once = true;
+    }
+    return cached;
+}
 /* The model watches HITL_FLAG_FAULT_CLEAR in the reply, so there is nothing
  * to do here. On the board this clears the HRTIM fault flag. */
 void hal_fault_clear(void) { }

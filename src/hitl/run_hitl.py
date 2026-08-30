@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import copy
 import csv
+import os
 import subprocess
 import sys
 import time
@@ -213,7 +214,8 @@ def run(frames: int,
         scenario=None,
         progress: bool = True,
         v_batt_v: float = 24.0,
-        array=None) -> list[Sample]:
+        array=None,
+        sweep_interval_ticks: int | None = None) -> list[Sample]:
     """Exchange `frames` frames with the firmware and return the log.
 
     `scenario` is called once per frame as scenario(frame, array, plant) and
@@ -244,11 +246,22 @@ def run(frames: int,
     # stderr goes to a file rather than a pipe on purpose: the firmware writes
     # diagnostics there, and a pipe nobody drains fills up and deadlocks the
     # writer as surely as a missing flush would.
+    # A few-second run cannot reach a ten minute interval, so a stimulus
+    # may shorten it. Derived from the case rather than tried by hand: the
+    # quiet block at the end of a run is the remainder of the run length
+    # over the interval, so lengthening a run moves that block instead of
+    # growing it, and no single global value suits cases whose settling
+    # times differ by a factor of four.
+    child_env = dict(os.environ)
+    if sweep_interval_ticks:
+        child_env["HITL_SWEEP_INTERVAL_TICKS"] = str(sweep_interval_ticks)
+
     with open(stderr_path, "wb") as errf, \
             subprocess.Popen([str(BINARY)],
                              stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE,
                              stderr=errf,
+                             env=child_env,
                              bufsize=0) as proc:
         try:
             for n in range(frames):
