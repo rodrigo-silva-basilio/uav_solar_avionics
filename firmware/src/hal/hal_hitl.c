@@ -12,6 +12,7 @@
  * sides in lock step. Nothing here consults a clock.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -166,7 +167,7 @@ void hal_write_duty(float d)
 }
 
 /** Annotate the reply. Called before hal_write_duty; ignored on the board. */
-void hitl_set_status(uint8_t phase, uint8_t flags, uint16_t isr_cycles,
+void hitl_set_status(uint8_t phase, uint16_t flags, uint16_t isr_cycles,
                      float v_ref, float i_limit)
 {
     g_tx.phase = phase;

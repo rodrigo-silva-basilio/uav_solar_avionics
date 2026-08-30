@@ -59,7 +59,7 @@ typedef struct __attribute__((packed)) {
     float    v_ref;   /**< Panel voltage reference the loop was given [V] */
     float    i_limit; /**< Current limit after derating [A] */
     uint8_t  phase;   /**< supervisor_phase_t */
-    uint8_t  flags;   /**< See HITL_FLAG_* below */
+    uint16_t flags;   /**< See HITL_FLAG_* below */
     uint16_t isr_cycles; /**< Control step duration, saturating */
     uint16_t crc;
 } hitl_tx_frame_t;
@@ -86,6 +86,18 @@ typedef struct __attribute__((packed)) {
  *  treats this as level-triggered, exactly as the HRTIM fault input is:
  *  clearing while the condition persists simply re-latches. */
 #define HITL_FLAG_FAULT_CLEAR   (1u << 7)
+
+/** The tracker is walking a global sweep rather than perturbing about a
+ *  point. On the wire because the two are not separable from outside: the
+ *  reference moves in both cases, and averaging over frames that mix them
+ *  reports the mean of a ramp as though it were a settled voltage. Case (c)
+ *  produced 55.2 V that way, which is not a peak on any curve.
+ *
+ *  Inferring it from the step size instead -- one volt sweeping against a
+ *  quarter perturbing -- would work today and is the same class of mistake
+ *  as inferring the body diode from the sign of the current, which drove
+ *  v_pv to 441 V. The firmware knows; it should say. */
+#define HITL_FLAG_SWEEPING      (1u << 8)
 
 /** Model to firmware: the hardware comparator has tripped and latched. */
 #define HITL_RX_FLAG_FAULT      (1u << 0)
