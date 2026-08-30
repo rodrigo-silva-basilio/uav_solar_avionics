@@ -247,7 +247,10 @@ def build_cases() -> list[Case]:
                        f"{topo} bypass ({depth})"),
                 irradiance=1000.0, temperature=25.0, ambient=25.0,
                 settle_frames=settle, disturb_frames=0,
-                tail_frames=20_000,
+                # Long enough for a full sweep (13 200 frames) plus a quiet
+                # block the tracker can reconverge in. A shorter tail leaves
+                # the report averaging over the sweep itself.
+                tail_frames=45_000,
                 scenario=None,
                 expectation=("does the tracker find the best peak it is "
                              "allowed to reach, and what does the clamp cost"),
@@ -508,6 +511,31 @@ def report_current(case: Case, log: list[Sample]) -> dict[str, float]:
             "overshoot": rebound - steady_release}
 
 
+# The tracker needs this many frames to walk the whole reference range at
+# MPPT_STEP_V, which is the worst case for reconverging after a sweep leaves
+# it somewhere unhelpful: 32 V of range at 0.25 V per 10 ms period. A quiet
+# block shorter than this cannot be called settled.
+RECONVERGE_FRAMES = 13_000
+
+
+def _quiet_tail(log: list[Sample]) -> list[Sample]:
+    """The last unbroken run of frames with no sweep in progress.
+
+    Averaging over frames that mix sweeping and perturbing reports the mean
+    of a ramp as a settled voltage: case (c) produced 55.2 V and 55.5 V that
+    way, neither of which is a peak on any curve, and the figure moved
+    between 1.4 and 100 per cent of capture purely with where the sweep
+    happened to fall relative to the window.
+    """
+    end = len(log)
+    while end > 0 and "sweeping" in log[end - 1].flags:
+        end -= 1
+    start = end
+    while start > 0 and "sweeping" not in log[start - 1].flags:
+        start -= 1
+    return log[start:end]
+
+
 def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
     """Case (c): which peak the firmware settles on, not just what it lost.
 
@@ -531,7 +559,22 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
     allowed = v_curve >= V_REF_MIN_V
     p_reachable = float(p_curve[allowed].max()) if allowed.any() else 0.0
 
-    tail = log[-5_000:]
+    swept = sum(1 for s in log if "sweeping" in s.flags)
+    quiet = _quiet_tail(log)
+    # A full sweep is 33 points at MPPT_SWEEP_DWELL tracker periods each.
+    # Requiring one before the quiet block is not pedantry: at a six second
+    # interval the shallow case ran to completion with zero sweeping frames
+    # and the report still called it settled, which would have certified a
+    # run in which the algorithm under test never executed. A long quiet
+    # block is evidence of nothing on its own.
+    swept_before = sum(1 for s in log[:len(log) - len(quiet)]
+                       if "sweeping" in s.flags)
+    full_sweep = 33 * 4 * 100
+    settled_enough = (len(quiet) >= RECONVERGE_FRAMES
+                      and swept_before >= full_sweep)
+    # Fall back to the raw tail only so the run still prints something; the
+    # verdict below says the figure is not to be trusted.
+    tail = quiet[-5_000:] if quiet else log[-5_000:]
     v_settled = sum(s.v_pv for s in tail) / len(tail)
     p_settled = sum(s.p_array_w for s in tail) / len(tail)
     at_min = sum(1 for s in tail if "at_d_min" in s.flags) / len(tail)
@@ -568,6 +611,14 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
     print(f"  capture           {100 * p_settled / p_global:5.1f} % of global, "
           f"{100 * p_settled / max(p_reachable, 1e-9):5.1f} % of reachable")
     print()
+    print(f"  sweep duty cycle  {100 * swept / len(log):5.1f} % of frames "
+          f"({swept} of {len(log)})")
+    print(f"  swept before      {swept_before} frames "
+          f"({'a full sweep' if swept_before >= full_sweep else 'INCOMPLETE'}, "
+          f"needs {full_sweep})")
+    print(f"  quiet block       {len(quiet)} frames, "
+          f"{'enough' if len(quiet) >= RECONVERGE_FRAMES else 'TOO SHORT'} "
+          f"to reconverge (needs {RECONVERGE_FRAMES})")
     print(f"  v_ref at the floor {100 * ref_min:5.1f} % of settled frames")
     print(f"  duty at d_min      {100 * at_min:5.1f} %")
     flags = sorted({f for s in log for f in s.flags.split("|") if f})
@@ -581,7 +632,10 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
     on_global = (nearest is not None
                  and abs(nearest[0] - v_global) < 1.0
                  and abs(v_settled - v_global) < 2.0)
-    if on_global:
+    if not settled_enough:
+        verdict = ("no verdict: needs one complete sweep followed by a "
+                   "quiet block long enough to reconverge in")
+    elif on_global:
         verdict = "settled on the global peak"
     elif p_reachable < p_global - 1e-6 and abs(v_settled - v_global) > 2.0:
         verdict = ("settled on the best reachable peak; the global one is "
@@ -591,7 +645,9 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
                    f"one is at {v_global:.1f} V and is reachable")
     print(f"  verdict           {verdict}")
 
-    return {"capture_global": 100 * p_settled / p_global,
+    return {"sweep_duty_pct": 100.0 * swept / len(log),
+            "quiet_frames": float(len(quiet)),
+            "capture_global": 100 * p_settled / p_global,
             "capture_reachable": 100 * p_settled / max(p_reachable, 1e-9),
             "lost_clamp_w": lost_clamp, "lost_track_w": lost_track,
             "peaks": float(len(peaks))}
