@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 import pathlib
 import re
+import sys
 
 # --- read from the headers, do not copy ------------------------------------
 # These were copied by hand until 15 August 2026, when FAULT_COOLDOWN_S was
@@ -81,8 +82,18 @@ V_BOOT = 12.0
 VGS_MIN = 8.0                        # UCC27211 undervoltage lockout, typical
 
 # --- array, single diode fitted to the C60 ---------------------------------
-N_CELLS, CELL_ISC = 84, 6.26
-VT, N_ID, I_SAT = 0.02585, 1.5078, 1.4967e-7
+# The cell model is fitted in pdu_shading, imported rather than restated.
+# N_IDEALITY and I_SAT are solver output, not datasheet numbers, so a frozen
+# copy of them cannot be seen to be stale: it would still look like a
+# plausible pair of constants long after the fit moved. These two lines were
+# also the counterexample to the claim above that nothing here is a literal.
+#
+# The path bootstrap is what commit 2b2a638 taught: this file runs as a
+# script, so sys.path[0] is tools/ and the repository root is not on it.
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from src.analysis.pdu_shading import (CELL_ISC, I_SAT, N_CELLS,  # noqa: E402
+                                      N_IDEALITY as N_ID, VT)
 DV_DT = -1.8e-3                      # per cell, per degC
 
 
