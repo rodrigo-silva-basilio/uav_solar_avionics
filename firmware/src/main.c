@@ -67,6 +67,15 @@ int main(void)
 
     uint32_t tick = 0;
     uint32_t since_sweep = 0;
+    /* A HITL run may shorten the interval so a few-second stimulus reaches
+     * the trigger at all. Zero, and every board build, leaves the
+     * compiled-in value: only the clock is compressed, the counter and the
+     * guards under test are the flight ones. */
+    uint32_t sweep_ticks = SWEEP_INTERVAL_TICKS;
+    if (hitl_sweep_interval_ticks != NULL
+            && hitl_sweep_interval_ticks() > 0u) {
+        sweep_ticks = hitl_sweep_interval_ticks();
+    }
     float v_ref = V_REF_MAX_V;
     bool pwm_on = false;
 
@@ -143,7 +152,7 @@ int main(void)
          * would be a second opinion about a decision made elsewhere. The
          * cost of sweeping while the current limit binds is one wasted
          * sweep, which the next one corrects. */
-        if (pwm_on && ++since_sweep >= SWEEP_INTERVAL_TICKS) {
+        if (pwm_on && ++since_sweep >= sweep_ticks) {
             since_sweep = 0;
             if (m.v_pv * m.i_pv > P_ZERO_W) {
                 mppt_request_sweep(&mppt);

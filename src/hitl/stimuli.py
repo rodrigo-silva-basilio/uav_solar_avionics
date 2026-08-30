@@ -250,7 +250,7 @@ def build_cases() -> list[Case]:
                 # Long enough for a full sweep (13 200 frames) plus a quiet
                 # block the tracker can reconverge in. A shorter tail leaves
                 # the report averaging over the sweep itself.
-                tail_frames=45_000,
+                tail_frames=60_000,
                 scenario=None,
                 expectation=("does the tracker find the best peak it is "
                              "allowed to reach, and what does the clamp cost"),
@@ -770,11 +770,28 @@ def main() -> int:
         print(f"  {case.frames} frames "
               f"({case.frames / FRAMES_PER_SECOND:.2f} s), "
               f"settling for the first {case.settle_frames}")
+        # Fire one sweep just after settling, leaving the tail free for
+        # the sweep itself plus a quiet block to reconverge in. Derived from
+        # the case because settling times differ by a factor of four across
+        # the six, and a single global interval cannot suit them all: the
+        # quiet block at the end of a run is the remainder of the run length
+        # over the interval, so a longer run moves it rather than growing it.
+        # One sweep per run, placed after settling. The counter is
+        # periodic, so an interval merely larger than settle_frames fires
+        # again later and eats the quiet block: at 22 834 the deep case
+        # swept twice and left 5935 frames. Requiring the second firing to
+        # fall past the end of the run makes the interval half the run
+        # length, which lands the single sweep past settling in every case
+        # and leaves the rest of the tail quiet.
+        sweep_ticks = (max(case.settle_frames + 2_000,
+                           case.frames // 2 + 1)
+                       if case.reporter == "shading" else None)
         log = run(case.frames, case.irradiance, case.temperature,
                   case.ambient, scenario=case.scenario, progress=False,
                   v_batt_v=case.v_batt,
                   array=(case.array_factory() if case.array_factory
-                         else None))
+                         else None),
+                  sweep_interval_ticks=sweep_ticks)
         if case.reporter == "current":
             results[case.key] = report_current(case, log)
         elif case.reporter == "fault":
