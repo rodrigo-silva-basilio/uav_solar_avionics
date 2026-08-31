@@ -7,13 +7,24 @@ TARGET  = pdu
 BUILD   = build
 V       = vendor
 
+# Two parts. The Nucleo-G474RE carries bring-up steps 4 to 8; the board runs
+# a G474CBT6 in LQFP48. They differ in flash size only, but a memory map that
+# describes the wrong part is not something a linker can warn about.
+MCU    ?= nucleo
+ifeq ($(MCU),nucleo)
+  LDSCRIPT = $(V)/linker/STM32G474RETX_FLASH.ld
+else ifeq ($(MCU),board)
+  LDSCRIPT = $(V)/linker/STM32G474CBTX_FLASH.ld
+else
+  $(error MCU must be nucleo or board, got '$(MCU)')
+endif
+
 CPU     = -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 DEFS    = -DSTM32G474xx
 INCS    = -Iinclude -I$(V)/cmsis_core -I$(V)/cmsis_device
 CFLAGS  = $(CPU) $(DEFS) $(INCS) -O2 -g3 -Wall -Wextra -Werror \
           -ffunction-sections -fdata-sections -std=c11
-LDSCRIPT= $(V)/linker/STM32G474RETX_FLASH.ld
-LDFLAGS = $(CPU) -T$(LDSCRIPT) -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map \
+LDFLAGS = $(CPU) -T$(LDSCRIPT) -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map -Wl,--print-memory-usage \
           --specs=nano.specs --specs=nosys.specs
 
 CSRC = src/control.c src/mppt.c src/supervisor.c src/main.c \
