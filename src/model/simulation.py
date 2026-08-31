@@ -160,6 +160,18 @@ def simulate_persistence(
         "soc_timeline": soc_timeline,
         "pv_timeline": pv_timeline,
         "drain": drain,
+        # Two distinct failure modes, and only one of them is a
+        # property of the window-year pair. unmet_wh > 0 is physical:
+        # load the battery could not supply. drain is a trend statistic
+        # over the daily closing SoC, and a +/-3 day slide of the window
+        # start flips it while leaving unmet untouched (measured, 56
+        # windows, 31 August). It is also undefined once the floor
+        # clamp engages: the clamp destroys the trajectory the
+        # statistic describes, and 2016 day 183 shows drain at -0.12
+        # with 5.8 hours of unserved load. Gate it on unmet == 0 so it
+        # is only ever read where it means something.
+        "unmet_wh_positive": unmet_wh > 0.0,
+        "drain_exceeded": unmet_wh <= 0.0 and drain > DRAIN_LIMIT,
         "persistent": unmet_wh <= 0.0 and drain <= DRAIN_LIMIT,
     }
 
