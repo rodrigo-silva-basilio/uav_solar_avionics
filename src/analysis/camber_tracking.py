@@ -27,14 +27,15 @@ Two regimes, one transition
     not exist today.
 
 Result
-    2.3 to 23.6 Wh over the seven-day window across five cached years, of
-    which tracking loss is 1.5 to 19.3. Measured, not estimated: the
-    harvest of each window is read from window_sweep, and it varies by
-    48 per cent across the sample, from 6171 Wh in 2020 to 9174 in 2017. Against a meteorological dispersion
+    2.3 to 22.9 Wh over the seven-day window across five cached years, of
+    which tracking loss is 1.5 to 18.7. Measured, not estimated: the
+    harvest of each window is read from window_sweep under that year's own
+    ETA_CAMBER, and varies by 44 per cent across the sample, from 6174 Wh
+    in 2020 to 8918 in 2017. Against a meteorological dispersion
     of 1886 Wh this is not a term the mission budget needs. It is largest
     in the clear years, which carry the most surplus, and smallest in the
     cloudy ones that actually fail: 2019 misses 1255 Wh of load and loses
-    2.6 Wh here.
+    2.7 Wh here.
 
 Reservations
     1. The generator is a reconstruction. camber_factor embeds a lookup
@@ -230,16 +231,21 @@ def main() -> None:
 
     print("\nIn watt-hours, against the harvest of the same window")
     from config import params
-    from src.analysis.window_sweep import (ETA_CAMBER_BY_YEAR, fetch_year,
-                                           run_window)
+    from src.analysis.window_sweep import (ETA_CAMBER_BY_YEAR, _overridden,
+                                           fetch_year, run_window)
     print(f"  {'year':<6}{'harvest':>10}{'unreach':>10}{'track':>9}"
           f"{'total':>9}{'of harvest':>13}")
     print("  " + "-" * 57)
     for year in sorted(factors):
         ghi, temp = fetch_year(year)
-        result = run_window(ghi, temp, params.SIM_START_DAY, params.SIM_N_DAYS)
-        harvest = result["harvest_wh"]
+        # Each year carries its own ETA_CAMBER, as window_sweep does. Calling
+        # run_window bare uses the 2020 baseline for every year and overstates
+        # the flat-plate reference by 3 per cent in the clear ones.
         eta = ETA_CAMBER_BY_YEAR[year]
+        with _overridden(ETA_CAMBER=eta):
+            result = run_window(ghi, temp, params.SIM_START_DAY,
+                                params.SIM_N_DAYS)
+        harvest = result["harvest_wh"]
         g, r, p = factors[year]
         unreach = harvest * (g - r) / eta
         track = harvest * (r - p) / eta

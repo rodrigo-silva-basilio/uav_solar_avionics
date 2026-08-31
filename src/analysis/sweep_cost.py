@@ -7,7 +7,7 @@ Why the existing figure needed replacing
     does not stop delivering while it runs, so the cost is the area between
     the ramp and the point the tracker held, not the whole of it. The two
     errors pull in opposite directions and do not cancel: the measured cost
-    is 4.1 to 6.8 Wh, above the estimate in the clear years and below it in
+    is 4.1 to 6.6 Wh, above the estimate in the clear years and below it in
     the cloudy ones.
 
 What the baseline is, and why
@@ -38,9 +38,9 @@ An asymmetry worth stating
     below the clamp is as invisible to a sweep as to a P&O. Against that
     column the sweep is net negative in three of five years:
 
-        2016  costs 6.8, recovers 19.1, net +12.3 Wh
-        2017  costs 6.8, recovers  9.8, net  +3.0 Wh
-        2018  costs 6.5, recovers 19.3, net +12.8 Wh
+        2016  costs 6.6, recovers 18.5, net +11.9 Wh
+        2017  costs 6.6, recovers  9.6, net  +3.0 Wh
+        2018  costs 6.3, recovers 18.7, net +12.4 Wh
         2019  costs 4.2, recovers  1.5, net  -2.7 Wh
         2020  costs 4.1, recovers  1.9, net  -2.2 Wh
 
@@ -181,7 +181,9 @@ def main() -> None:
               f"{100 * (deficit - surplus) / reference:>8.1f}%")
 
     from config import params
-    from src.analysis.window_sweep import fetch_year, run_window
+    from src.analysis.window_sweep import (ETA_CAMBER_BY_YEAR,
+                                           _overridden, fetch_year,
+                                           run_window)
 
     print("\nOver the window, by cached year")
     print(f"  {'year':<6}{'harvest':>10}{'relative':>11}{'cost Wh':>10}")
@@ -195,8 +197,10 @@ def main() -> None:
         seen.add(year)
         relative = window_cost(grid, path)
         ghi, temp = fetch_year(int(year))
-        harvest = run_window(ghi, temp, params.SIM_START_DAY,
-                             params.SIM_N_DAYS)["harvest_wh"]
+        # Per-year ETA_CAMBER, as window_sweep does. See camber_tracking.
+        with _overridden(ETA_CAMBER=ETA_CAMBER_BY_YEAR[int(year)]):
+            harvest = run_window(ghi, temp, params.SIM_START_DAY,
+                                 params.SIM_N_DAYS)["harvest_wh"]
         print(f"  {year:<6}{harvest:>10.0f}{100 * relative:>10.4f}%"
               f"{harvest * relative:>10.2f}")
 
