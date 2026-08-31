@@ -9,8 +9,13 @@ window hour by hour.
 
 The lookup table below is the output of pdu_camber.py evaluated on a grid of
 solar elevation and diffuse fraction, averaged over heading. It is embedded
-rather than recomputed because it takes minutes to produce and never changes
-unless the array geometry does.
+rather than recomputed, and the original reason given -- that it takes minutes
+to produce -- was wrong: the same grid rebuilds in about five seconds. The
+producer is not in the repository, so the table cannot be regenerated as it
+stands; camber_tracking.py reconstructs a generator that reproduces this
+pure-beam column to 5e-4, and asserts that on every run. Interior columns of
+that reconstruction sit up to 0.0023 low, always in the same direction, so it
+is not used to rewrite ETA_CAMBER.
 
 Run from the repository root:
     python src/analysis/camber_factor.py
