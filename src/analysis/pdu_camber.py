@@ -20,7 +20,7 @@ Why this exists
 
 The layout, derived rather than read
     No published table gives the AtlantikSolar cell arrangement, so it follows
-    from the counts. 88 C60 cells of 125 mm across a 5.6 m span admits only two
+    from the counts. 88 E60 cells of 125 mm across a 5.6 m span admits only two
     rows: 44 x 0.125 = 5.50 m, 98 % of the span. Three rows is not an integer
     split, four would leave half the wing bare. Chord from the lift balance
     (6.8 kg, 8 to 9 m/s, CL 0.9 to 1.1) is 0.24 to 0.34 m, so two rows of
