@@ -1,0 +1,59 @@
+# Board target. The host build lives in Makefile and is untouched by this one.
+#
+# CMSIS only, no ST HAL or LL: hal.h is already the abstraction layer, and a
+# second one over it would duplicate the boundary this project defines.
+
+TARGET  = pdu
+BUILD   = build
+V       = vendor
+
+CPU     = -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
+DEFS    = -DSTM32G474xx
+INCS    = -Iinclude -I$(V)/cmsis_core -I$(V)/cmsis_device
+CFLAGS  = $(CPU) $(DEFS) $(INCS) -O2 -g3 -Wall -Wextra -Werror \
+          -ffunction-sections -fdata-sections -std=c11
+LDSCRIPT= $(V)/linker/STM32G474RETX_FLASH.ld
+LDFLAGS = $(CPU) -T$(LDSCRIPT) -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map \
+          --specs=nano.specs --specs=nosys.specs
+
+CSRC = src/control.c src/mppt.c src/supervisor.c src/main.c \
+       src/hal/hal_board.c $(V)/cmsis_device/system_stm32g4xx.c
+ASRC = $(V)/startup/startup_stm32g474xx.s
+
+OBJ  = $(addprefix $(BUILD)/,$(notdir $(CSRC:.c=.o))) \
+       $(addprefix $(BUILD)/,$(notdir $(ASRC:.s=.o)))
+vpath %.c $(sort $(dir $(CSRC)))
+vpath %.s $(sort $(dir $(ASRC)))
+
+all: $(BUILD)/$(TARGET).elf
+
+$(BUILD)/%.o: %.c | $(BUILD)
+	arm-none-eabi-gcc -c $(CFLAGS) $< -o $@
+
+$(BUILD)/%.o: %.s | $(BUILD)
+	arm-none-eabi-gcc -c $(CPU) -x assembler-with-cpp $< -o $@
+
+$(BUILD)/$(TARGET).elf: $(OBJ)
+	arm-none-eabi-gcc $(OBJ) $(LDFLAGS) -o $@
+	arm-none-eabi-size $@
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all clean
+
+$(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
+	arm-none-eabi-objcopy -O binary $< $@
+
+# The reset configuration for this target defaults to none, so OpenOCD never
+# uses NRST and a target running at 170 MHz looks dead. Found 15 August 2026.
+flash: $(BUILD)/$(TARGET).elf
+	openocd -f interface/stlink.cfg -f target/stm32g4x.cfg \
+	  -c "reset_config srst_only srst_nogate connect_assert_srst" \
+	  -c "adapter speed 480" \
+	  -c "program $< verify reset exit"
+
+.PHONY: flash
