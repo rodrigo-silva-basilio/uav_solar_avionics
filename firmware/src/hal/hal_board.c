@@ -139,7 +139,7 @@ static void timers_init(void)
     TIM2->CR1 = TIM_CR1_CEN;
 }
 
-void hal_board_init(void)
+void hal_init(void)
 {
     clock_init();
     gpio_init();

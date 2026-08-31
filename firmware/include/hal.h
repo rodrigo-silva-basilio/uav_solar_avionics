@@ -21,6 +21,22 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/**
+ * @brief Prepare whatever lies below this header, before anything above it
+ *        runs.
+ *
+ * Nothing above the HAL may assume the layer beneath it is ready when main()
+ * starts. On the board that is clocks, GPIO and timers; under HITL there is
+ * nothing to do and the body is empty, which is the honest answer rather
+ * than an absent function.
+ *
+ * Called from main() rather than from the startup file. Placing it in
+ * SystemInit would run it before the .data segment is copied, so any global
+ * it writes, SystemCoreClock among them, would be overwritten straight
+ * afterwards by the value from flash.
+ */
+void hal_init(void);
+
 /** One coherent set of measurements, all from the same conversion. */
 typedef struct {
     float v_pv;    /**< Panel voltage [V] */

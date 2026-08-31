@@ -59,6 +59,8 @@ int main(void)
     supervisor_state_t supervisor;
     hal_meas_t m;
 
+    hal_init();
+
     control_init(&control);
     supervisor_init(&supervisor);
     /* Start the tracker at open circuit and walk down, which is where a cold

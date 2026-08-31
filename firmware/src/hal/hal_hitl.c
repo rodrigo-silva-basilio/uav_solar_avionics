@@ -118,6 +118,10 @@ static frame_result_t find_frame(void)
     return FRAME_OK;
 }
 
+/* Nothing to prepare: the frame link is stdin and stdout, which the C
+ * runtime has already opened by the time main() runs. */
+void hal_init(void) { }
+
 void hal_wait_tick(void)
 {
     g_have_frame = false;
