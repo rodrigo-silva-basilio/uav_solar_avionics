@@ -18,11 +18,17 @@ Why this exists
     mismatch inside it. The mismatch is between rows, and the tilt that matters
     is each row's mean local slope over its chordwise extent.
 
-The layout, derived rather than read
-    No published table gives the AtlantikSolar cell arrangement, so it follows
-    from the counts. 88 E60 cells of 125 mm across a 5.6 m span admits only two
-    rows: 44 x 0.125 = 5.50 m, 98 % of the span. Three rows is not an integer
-    split, four would leave half the wing bare. Chord from the lift balance
+The layout, read from the module areas
+    Oettershagen (arXiv:1703.07385) Table 1 gives the six AS-2 module areas:
+    0.184 m2 x4 and 0.307 m2 x2. Divided by the cell area of 0.015333 m2 that
+    is 12.000 and 20.022 cells, so 12 + 20 + 12 = 44 per row and 88 in two
+    rows, matching the published cell count. Span 44 x 0.125 = 5.50 m, 98 % of
+    5.6. The six modules are three spanwise panels by two chordwise rows, and
+    the decomposition closes to 0.1 %: 4(0.184) + 2(0.307) = 1.3500 m2 against
+    88 x 0.015333 = 1.3493 m2. Verified 31 August; this replaces the earlier
+    derivation by elimination, which reached the same two rows without a
+    source. The count remains inferred from areas rather than read off a plan
+    view, so a layout figure in the same report would close it outright. Chord from the lift balance
     (6.8 kg, 8 to 9 m/s, CL 0.9 to 1.1) is 0.24 to 0.34 m, so two rows of
     125 mm cover 74 to 100 % of it: the forward row starts close to the leading
     edge, where the surface slope is steepest. This wing: 84 cells as 2 x 42.
