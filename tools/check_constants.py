@@ -92,17 +92,30 @@ VGS_MIN = 8.0                        # UCC27211 undervoltage lockout, typical
 # script, so sys.path[0] is tools/ and the repository root is not on it.
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
-from src.analysis.pdu_shading import (CELL_ISC, I_SAT, N_CELLS,  # noqa: E402
-                                      N_IDEALITY as N_ID, VT)
-DV_DT = -1.8e-3                      # per cell, per degC
+from src.analysis.pdu_shading import (CELL_ISC, N_CELLS,  # noqa: E402
+                                      cell_voltage)
+DV_DT = -1.8e-3                      # per cell, per degC - datasheet
+
+
+def _string_voltage(current: float, iph: float, temp_c: float) -> float:
+    """String voltage [V]: the pdu_shading cell model plus the thermal term.
+
+    cell_voltage() is isothermal by construction, so the temperature
+    coefficient is applied here and nowhere else. Do not inline the diode
+    equation again: N_IDEALITY and I_SAT are solver output, and a second
+    copy of the equation cannot be seen to disagree with the first.
+    """
+    v_cell = cell_voltage(current, iph)
+    if not math.isfinite(v_cell):
+        return v_cell
+    return N_CELLS * (v_cell + DV_DT * (temp_c - 25.0))
 
 
 def voc(irradiance: float, temp_c: float = 25.0) -> float:
     iph = CELL_ISC * irradiance / 1000.0
     if iph <= 0:
         return 0.0
-    return N_CELLS * (N_ID * VT * math.log(iph / I_SAT + 1.0)
-                      + DV_DT * (temp_c - 25.0))
+    return _string_voltage(0.0, iph, temp_c)
 
 
 def mpp(irradiance: float, temp_c: float = 25.0, n: int = 40000):
@@ -112,8 +125,7 @@ def mpp(irradiance: float, temp_c: float = 25.0, n: int = 40000):
     best = (0.0, 0.0, 0.0)
     for k in range(1, n):
         i = iph * k / n
-        v = N_CELLS * (N_ID * VT * math.log((iph - i) / I_SAT + 1.0)
-                       + DV_DT * (temp_c - 25.0))
+        v = _string_voltage(i, iph, temp_c)
         if v * i > best[0]:
             best = (v * i, v, i)
     return best
