@@ -18,6 +18,13 @@ The mechanism
     geometric twist and 7 degrees of dihedral on the outer panels only. The
     centre panel is flat.
 
+    This model idealises "similar" to equal: cell_irradiance() divides the
+    84 cells into three groups of 28. Oettershagen gives no panel dimensions,
+    so the true split is unknown; an unequal one would move cells between
+    illumination levels and change the group boundaries the topology
+    comparison rests on. The 3 x 28 result therefore holds for the equal-span
+    reading of the source, and that is the claim this file supports.
+
     Climb and descent tilt the whole wing equally and produce no spanwise
     mismatch. Roll is the only manoeuvre that does, and it does so through the
     dihedral: rolled by phi, the centre panel sits at phi to the vertical and
