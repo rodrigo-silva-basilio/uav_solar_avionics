@@ -14,7 +14,7 @@ Why this exists
 
 The mechanism
     Oettershagen et al. (J. Field Robotics 34(7)) give the AtlantikSolar wing
-    as rectangular, built from three panels of similar span, with 3 degrees of
+    as rectangular, built from three panels of 1.5, 2.5 and 1.5 m span, the centre panel being 1.67 times the outer ones, with 3 degrees of
     geometric twist and 7 degrees of dihedral on the outer panels only. The
     centre panel is flat.
 
