@@ -77,18 +77,34 @@ def run_window(ghi, temp, start_day: int, n_days: int) -> dict:
         "unmet_wh": result["unmet_wh"],
         "hours_at_floor": result["hours_at_floor"],
         "persistent": result["persistent"],
+        "unmet_positive": result["unmet_wh_positive"],
+        "drain_exceeded": result["drain_exceeded"],
     }
+
+
+def _cause(r: dict) -> str:
+    """Why a window fails. The two conditions detect different failures:
+    unmet energy is a property of the window-year pair; drain is a property
+    of where the seven-day slice happens to start."""
+    if r["persistent"]:
+        return "-"
+    if r["unmet_positive"]:
+        return "deficit"
+    if r["drain_exceeded"]:
+        return "trend"
+    return "?"
 
 
 def _print_table(title: str, rows: list[tuple[str, dict]]) -> None:
     print(f"\n{title}")
     print(f"{'case':<12}{'harvest Wh':>12}{'sust W':>9}"
-          f"{'unmet Wh':>11}{'floor h':>10}{'persist':>9}")
-    print("-" * 63)
+          f"{'unmet Wh':>11}{'floor h':>10}{'persist':>9}"
+          f"{'cause':>10}")
+    print("-" * 73)
     for label, r in rows:
         print(f"{label:<12}{r['harvest_wh']:>12.0f}{r['sustainable_w']:>9.2f}"
               f"{r['unmet_wh']:>11.0f}{r['hours_at_floor']:>10.1f}"
-              f"{str(r['persistent']):>9}")
+              f"{str(r['persistent']):>9}{_cause(r):>10}")
 
 
 def _spread(rows: list[tuple[str, dict]], key: str) -> None:
