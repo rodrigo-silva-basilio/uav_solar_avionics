@@ -1,0 +1,1043 @@
+% =====================================================================
+% Chapter 3 - The energy model
+%
+% ERRATA v10 APPLIED in Section 3.9, limitation L9: the corner case is
+% now computed (corner_case.py), so the two paragraphs that said it had
+% not been are replaced by the result. See RECOVERY.md.
+% =====================================================================
+\chapter{The energy model}
+\label{ch:energy-model}
+
+\section{Model structure and assumptions}
+\label{sec:model-structure}
+
+The model integrates the power balance over the mission window in
+fifteen-minute steps, 672 steps for a seven-day run. The meteorological
+series are supplied hourly and are interpolated linearly onto the integration
+grid, irradiance and air temperature alike. Linear interpolation of
+irradiance understates the curvature of the diurnal profile near sunrise and
+sunset and overstates it at midday. The resulting error in the daily totals
+was not quantified, and no correction is applied; a comparison against a
+higher-order interpolation would establish it and has not been performed. At
+each step the harvest is evaluated from the loss chain of
+Section~\ref{sec:loss-chain}, the flight load is subtracted, and the
+difference charges or discharges the battery by Coulomb counting.
+
+Integration over the temporal structure is required, and a comparison of
+totals will not serve. The model demonstrates this twice. In the reference
+window the array harvests \SI{1374}{\watt\hour} on the first day against a
+consumption of \SI{1080}{\watt\hour}, and the state of charge nonetheless
+attains its lower limit on the third: consumption is continuous, since the
+propulsion system is not interrupted at night, whereas harvest is confined to
+daylight hours. The imbalance is not represented as a figure at the time of writing; the
+numbers are those given above.
+
+A second demonstration is independent of the first. The 2018 window has a
+sustainable power of \SI{50.1}{\watt} against a \SI{45}{\watt} load, so that
+the mean closes with margin, and it still leaves \SI{291}{\watt\hour} of
+demand unserved.
+
+The assumptions on which the model rests are stated in
+Table~\ref{tab:assumptions}, each with the section in which it is either
+justified or relaxed. Their consequences are quantified collectively in
+Section~\ref{sec:limitations}.
+
+\begin{table}[htbp]
+\centering
+\caption{Modelling assumptions.}
+\label{tab:assumptions}
+\begin{tabular}{@{}c p{4.3cm} p{7.4cm}@{}}
+\toprule
+\# & Assumption & Justification or relaxation \\
+\midrule
+A1 & The array is uniformly illuminated & partial shading is not represented in the energy budget; its effect on the tracker is treated in Chapter~\ref{ch:testbench} \\
+A2 & Cell temperature follows the NOCT model with hourly air temperature & Section~\ref{sec:cell-temperature}, where the model is shown to be conservative by a bounded amount \\
+A3 & The flight load is constant at \SI{45}{\watt} & Section~\ref{sec:mission-interface}; provisional input from the trajectory column, excluding climb and wind penalty \\
+A4 & Battery internal resistance is neglected & Section~\ref{sec:battery-model}; quantified in Section~\ref{sec:limitations} and modelled explicitly in the plant of Chapter~\ref{ch:testbench} \\
+A5 & Conversion and tracking efficiencies are constant & Section~\ref{sec:tracking-eff} and Chapter~\ref{ch:bench}; sensitivity established in Section~\ref{sec:sensitivity} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Assumptions A3 and A5 are the least secure and are examined in
+Sections~\ref{sec:mission-interface} and~\ref{sec:sensitivity}
+respectively.
+
+\section{Mission definition and column interface}
+\label{sec:mission-interface}
+
+The mission parameters are given in Table~\ref{tab:mission}.
+
+\begin{table}[htbp]
+\centering
+\caption{Mission definition.}
+\label{tab:mission}
+\begin{tabular}{@{}l p{5.2cm} p{5.4cm}@{}}
+\toprule
+Parameter & Value & Basis \\
+\midrule
+Location & Pampilhosa da Serra, \ang{40.05} N, \ang{7.95} W & wildfire risk zone, central Portugal \\
+Window start & day 258 (mid-September) & see below \\
+Duration & 7 days & four crossed nights establish persistence \\
+Flight load & \SI{45}{\watt} at \SI{8.6}{\meter\per\second} & trajectory column \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The vehicle lies outside the scope of this work but must be stated, several
+quantities in Equation~\eqref{eq:loss-chain} being properties of it. The
+reference platform is given in Table~\ref{tab:platform}: the AtlantikSolar
+AS-2 airframe~\cite{oettershagen2017} carrying the photovoltaic and storage
+subsystems specified for the present mission.
+
+\begin{table}[htbp]
+\centering
+\caption{Reference platform.}
+\label{tab:platform}
+\begin{tabular}{@{}l p{4.6cm} p{5.2cm}@{}}
+\toprule
+Property & Value & Source \\
+\midrule
+Wingspan & \SI{5.65}{\meter} & AS-2 airframe~\cite{oettershagen2017} \\
+All-up mass & \SI{6.93}{\kilogram}, \SI{7.5}{\kilogram} maximum & trajectory column \\
+Cells installed & 84 SunPower C60, in series & this work; the AS-2 flew 88 of the same family \\
+Installed cell area & \SI{1.288}{\meter\squared} & Equation~\eqref{eq:area}; \SI{95.4}{\percent} of the AS-2 module area \\
+Battery & 6S12P, 72 NCR18650B & this work \\
+Cruise speed & \SI{8.6}{\meter\per\second} & trajectory column \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The cell count differs from the flown configuration deliberately, for the
+reason given in Section~\ref{sec:array}. Where the chordwise geometry of
+Section~\ref{sec:camber} is derived from the flown 88-cell layout, the
+derivation concerns the row arrangement rather than the cell count and is
+unaffected by the difference.
+
+Mid-September represents the worst plausible case within the surveillance
+season: fire risk remains high, the vegetation having been dry since July,
+while solar generation has fallen substantially from the June maximum.
+Selecting the worst plausible case is the appropriate approach for a
+feasibility study, since a system that closes under it closes generally.
+Section~\ref{sec:window-sweep} shows that this selection is the single most
+consequential decision in the study.
+
+The interface with the trajectory column comprises four quantities. The
+flight power profile and the manoeuvre envelope, a maximum roll rate of
+\SI{30}{\degree\per\second}, are inputs to this column. The mass-power
+coupling is an input and is treated in Section~\ref{sec:mass-tradeoff}. The
+tracking efficiency as a function of manoeuvre rate is the output of this
+column to the wider study and is reported in Section~\ref{sec:tracking-eff}.
+
+The flight load requires qualification, since it enters
+Equation~\eqref{eq:loss-chain} as a constant and is the axis of largest
+amplitude in Table~\ref{tab:factors}. The figure of \SI{45}{\watt} is a
+cruise value for the reference platform at \SI{8.6}{\meter\per\second}, and
+is provisional in three respects declared by the trajectory column: it
+excludes the transient demand of climb, for which peaks of the order of
+\SI{450}{\watt} are anticipated; it excludes any penalty for headwind; and it
+assumes station-keeping rather than a surveillance pattern with repeated
+turns. A constant load is therefore a lower bound on the true consumption,
+and the sensitivity of the unmet energy to it is reported over
+\SIrange{40}{50}{\watt} in Section~\ref{sec:sensitivity} for that reason. The
+consequence for the conclusions of this chapter is examined in
+Section~\ref{sec:limitations}.
+
+\section{The loss chain}
+\label{sec:loss-chain}
+
+The power delivered to the battery is
+\begin{equation}
+P = G \cdot A \cdot \etacell \cdot \ftemp(G, T_{\mathrm{air}})
+    \cdot \etamis \cdot \etacam \cdot \etaconv \cdot \etatrack
+\label{eq:loss-chain}
+\end{equation}
+Each factor corresponds to an identified physical mechanism. The remainder of
+this section treats each in turn.
+
+\subsection{Decomposition of the inherited aggregate factor}
+\label{sec:decomposition}
+
+Equation~\eqref{eq:loss-chain} replaces an earlier formulation containing a
+single factor of 0.83, obtained as the ratio between array peak power at the
+solstice (\SI{275}{\watt}) and raw cell power at standard test conditions
+(\SI{330}{\watt}). Being a ratio between measurements taken under different
+conditions, that factor contained three effects simultaneously: geometric
+packing, cell temperature, which was otherwise not modelled, and tracking
+efficiency, which was then applied a second time as a separate factor. The
+array area used alongside it was the wing planform area, an aerodynamic
+quantity substituting for an electrical one.
+
+The double count and the substitution of area are errors of an ordinary kind.
+The consequential property of the formulation lies elsewhere: with
+temperature and tracking efficiency fused into a single scalar, neither
+admitted independent variation, and the sensitivity analysis of
+Section~\ref{sec:sensitivity} was in consequence not merely unperformed but
+unavailable. Verification of the decomposition is addressed in
+Section~\ref{sec:verification}.
+
+\subsection{Array}
+\label{sec:array}
+
+The cell is the SunPower C60 back-contact monocrystalline cell,
+\SI{125}{\milli\meter} pseudo-square, of area
+\SI{0.015333}{\meter\squared}. Cell efficiency is derived as
+$P_{mp} / (A_{\mathrm{cell}} \cdot 1000)$ and equals 0.2204; the area was
+validated by reproducing the manufacturer's stated efficiency across bins G
+to J, the four sorted efficiency grades in which the cell is supplied, to
+better than 0.2 percentage points. With 84 cells in series,
+\begin{equation}
+A = 84 \times 0.015333 = \SI{1.288}{\meter\squared}
+\label{eq:area}
+\end{equation}
+
+The array characteristic is shown in Figure~\ref{fig:iv}, computed from a
+single-diode cell model fitted to the datasheet points. The fitted model reproduces a peak
+of \SI{283.9}{\watt} at \SI{48.4}{\volt} at standard test conditions, in
+agreement with the datasheet.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{fig_array_characteristic}
+\caption{Reconstructed array characteristic at standard test conditions: current (solid, left axis) and power (dashed, right axis) against array voltage, for 84 cells in series.}
+\label{fig:iv}
+\end{figure}
+
+
+The packing premise was sourced against the primary reference. Table~1 of the
+AtlantikSolar energy-income report gives the six module areas of the AS-2 as
+$4 \times 0.184 + 2 \times 0.307 = \SI{1.350}{\meter\squared}$, which agrees
+with $88 \times 0.015333 = \SI{1.349}{\meter\squared}$~\cite{oettershagen2017b}.
+The present array is \SI{95.4}{\percent} of an area demonstrated over
+\SI{81.5}{\hour} of continuous flight on that wing, so the premise is
+conservative with respect to flown hardware. The quantity varied in
+Table~\ref{tab:factors}, denoted there as a packing factor, is the ratio of
+installed cell area to the AS-2 module area of \SI{1.350}{\meter\squared} and
+not to any wing planform area, since no wing area enters
+Equation~\eqref{eq:loss-chain}; the range examined is \SI{86}{\percent},
+corresponding to the present \SI{1.288}{\meter\squared}, down to the
+\SI{75}{\percent} assumed by Saloio et al.~\cite{saloio2023}. This bears
+examination because array area is the most sensitive parameter in the model:
+reducing it to the \SI{1.125}{\meter\squared} implied by the
+\SI{75}{\percent} packing assumed by Saloio et al.~\cite{saloio2023} costs
+\SI{471}{\watt\hour} over the window and turns two of the five years examined
+from persisting to not.
+
+\subsection{Cell temperature}
+\label{sec:cell-temperature}
+
+Cell efficiency falls with temperature at \SI{0.32}{\percent} per kelvin, the
+diode saturation current rising with thermal generation so that the junction
+absorbs the photocurrent at lower voltage. At \SI{60}{\celsius} this
+represents \SI{11}{\percent} of the available power.
+
+Cell temperature is estimated by the nominal operating cell temperature
+model,
+\begin{equation}
+T_{\mathrm{cell}} = T_{\mathrm{air}}
+  + \left[ \frac{\mathrm{NOCT} - 20}{800} \right] \cdot G
+\label{eq:noct}
+\end{equation}
+with $\mathrm{NOCT} = \SI{45}{\celsius}$, giving a rise of \SI{31.2}{\kelvin}
+at \SI{1000}{\watt\per\meter\squared}. Air temperature is taken from the
+hourly PVGIS series instead of being assumed constant, which preserves the
+correlation between the sunniest and warmest hours. Weighted by energy over
+the window, the resulting thermal factor is 0.9695.
+
+The model is pessimistic by a quantifiable amount. NOCT is defined at
+\SI{1}{\meter\per\second} wind speed whereas this wing cruises at
+\SIrange{8}{10}{\meter\per\second}, and forced convection is excluded by that
+definition. The AtlantikSolar report measures a module temperature rise of
+approximately \SI{12}{\kelvin} in flight at cruise speed near peak insolation
+on a comparable wing-mounted array~\cite{oettershagen2017b}, against the
+\SI{31.2}{\kelvin} given by Equation~\eqref{eq:noct}. At \SI{0.32}{\percent}
+per kelvin the \SI{19.2}{\kelvin} discrepancy at full irradiance would
+correspond to \SI{6.1}{\percent} of the power delivered there. Weighted by
+energy over the window, where much of the harvest occurs at lower irradiance
+and the discrepancy is proportionally smaller, it amounts to
+\SI{5.8}{\percent} of harvest, or approximately \SI{356}{\watt\hour}, and
+lies on the conservative side.
+
+Equation~\eqref{eq:noct} was retained, and the choice was deliberate. A
+single flight point does not constitute a characterisation, and the ambient
+conditions and altitude differ. A model whose bias is known and stated is
+more defensible than one corrected towards a value that has not been
+established across the envelope. Section~\ref{sec:sensitivity} shows in any
+case that this is the parameter to which the outcome is least sensitive. The
+discrepancy is recorded as a known bound.
+
+\subsection{Mismatch and wiring}
+\label{sec:mismatch}
+
+In a series string the current is common, so a cell delivering less current
+than its neighbours, whether through manufacturing tolerance, soiling or
+interconnection resistance, limits the entire string. Wiring resistance adds
+to this effect. The factor is taken as $\etamis = 0.97$, an engineering
+allowance, declared as such and never measured; it cannot be established
+until the wing is built. It is the least justified factor in
+Equation~\eqref{eq:loss-chain} and the reasonable band is 0.94 to 0.99,
+which is the \SI{5.0}{} percentage points carried in
+Table~\ref{tab:sensitivity}.
+
+\subsection{Chordwise curvature}
+\label{sec:camber}
+
+The cells are bonded to the wing upper surface, which is curved. Cells at
+different chordwise stations therefore present different surface normals, and
+the irradiance received by a surface varies as the cosine of the angle
+between its normal and the direction of the sun. Cells with different normals
+are nonetheless in series within the same bypass group, which is the mismatch
+mechanism of Section~\ref{sec:mismatch} acting along a geometric axis not
+covered by that allowance. The geometry is shown at left in Figure~\ref{fig:camber}.
+
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{fig_camber}
+\caption{Left: chordwise section with the two cell rows and their surface normals, showing why cells at different chordwise stations receive different beam irradiance. Right: the curvature factor against solar elevation for three diffuse fractions.}
+\label{fig:camber}
+\end{figure}
+
+The chordwise layout is not published and was derived by elimination: 88
+cells of \SI{125}{\milli\meter} across the \SI{5.65}{\meter} span admits only
+two rows, since $44 \times 0.125 = \SI{5.50}{\meter}$ occupies
+\SI{98}{\percent} of the span, three rows gives no integer arrangement, and
+four would leave half the wing unpopulated.
+
+Under pure beam illumination the penalty is \SI{10}{\percent}. Under diffuse
+illumination it vanishes, diffuse radiation being isotropic and therefore
+reaching both rows equally. Evaluating hour by hour against the beam-diffuse
+split supplied by PVGIS gives the values of Table~\ref{tab:camber}.\footnote{The
+tabulation from which the factor is evaluated terminates at \SI{5}{\degree} of
+solar elevation and is held constant below it. The extrapolation is by a
+constant in the region where the function varies most sharply, and it is stated
+here rather than absorbed because it is also the region in which the fraction of
+array power falling outside the converter's commandable window of 30 to
+\SI{62}{\volt} runs from 21 to 43 points. The energetic weight is nonetheless
+slight, the hours concerned carrying a few per cent of the peak horizontal
+irradiance.}
+
+\begin{table}[htbp]
+\centering
+\caption{Chordwise curvature factor by year, day 258 window.}
+\label{tab:camber}
+\begin{tabular}{@{}ccc@{}}
+\toprule
+Year & Diffuse fraction & \etacam \\
+\midrule
+2016 & \SI{25.6}{\percent} & 0.9262 \\
+2017 & \SI{28.1}{\percent} & 0.9312 \\
+2018 & \SI{27.2}{\percent} & 0.9276 \\
+2019 & \SI{49.7}{\percent} & 0.9605 \\
+2020 & \SI{55.6}{\percent} & 0.9584 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+An anticorrelation is evident: poor years are poor because they are cloudy,
+and cloud removes the geometric penalty. Clear years lose \SI{7.4}{\percent}
+to curvature and cloudy years \SI{4.2}{\percent}, so the inter-annual spread
+of the harvest contracts relative to what a constant factor would give.
+
+The correspondence is not monotonic, and the exception identifies what the
+factor measures. The 2020 window has the larger diffuse fraction of the two
+most recent years and the smaller curvature factor. Both columns are computed
+over the same window, so the discrepancy is not one of aggregation period. It
+arises because the diffuse fraction is an unweighted mean over the hours of
+the window, whereas the curvature factor weights each hour by the energy
+harvested in it. A window whose diffuse component falls disproportionately in
+hours of low irradiance therefore carries a higher mean fraction than its
+weighted factor reflects. The mechanism operates hour by hour, and the mean
+fraction summarises it without determining it.
+
+The declared band is 0.90 to 0.96, wider than that for mismatch, because it
+rests on two geometric unknowns: the aerofoil section, which moves the factor
+between 86 and \SI{94}{\percent} under pure beam, and the diffuse fraction.
+
+\subsection{Conversion and tracking}
+\label{sec:conv-track}
+
+$\etaconv = 0.97$ is a design estimate pending the bench measurement of
+Chapter~\ref{ch:bench}. $\etatrack = 0.98$ is a conservative placeholder; Section~\ref{sec:tracking-eff}
+reports the measured values, which differ by condition.
+
+\subsection{Verification of the decomposition}
+\label{sec:verification}
+
+The decomposed model gives an energy-weighted thermal factor of 0.9695. An
+earlier independent implementation, written for a different purpose and
+documented separately, gives 0.9674. Two independent evaluations over hourly
+data agreeing to \SI{0.2}{\percent} does not establish that the model is
+correct; it establishes the absence of an implementation error, which is what
+can be established without hardware.
+
+\section{Battery model}
+\label{sec:battery-model}
+
+The battery determines the capacity requirement through the longest night in
+the window, not through the daily mean. The pack is 6S12P, six cells
+in series and twelve in parallel, using 72 Panasonic NCR18650B cells. The
+rated cell capacity of \SI{3.2}{\ampere\hour} is used in preference to the
+typical \SI{3.35}{\ampere\hour}, since a feasibility study should not be
+founded on best-case cell performance.
+
+State of charge is obtained by Coulomb counting,
+\begin{equation}
+\frac{\mathrm{d}(\mathrm{SoC})}{\mathrm{d}t} = -\frac{i_{\mathrm{bat}}}{Q}
+\label{eq:coulomb}
+\end{equation}
+instead of being inferred from terminal voltage. The open-circuit
+characteristic of a lithium-ion cell is shallow across the middle of its
+range: for this pack it spans \SI{3.2}{\volt} between \SI{20}{\percent} and
+\SI{80}{\percent} state of charge, or approximately
+\SI{9}{\milli\volt} per cell per percentage point of charge. The
+internal-resistance drop at the peak charging current of
+\SI{5.5}{\ampere} is \SI{47}{\milli\volt} per cell, five times that
+figure, so voltage-based inference is ill-conditioned before sensor
+tolerance and noise are considered at all.
+
+The quantity conserved through the discharge is charge, in preference to
+energy, and the distinction affects the result. The energy represented by a
+given charge depends on the voltage at which it is delivered: one
+ampere-hour drawn from a full pack at \SI{25.1}{\volt} yields
+\SI{25.1}{\watt\hour}, while the same charge drawn near the lower limit at
+\SI{20.5}{\volt} yields \SI{20.5}{\watt\hour}, a difference of
+\SI{22}{\percent}. A model accounting in watt-hours at a mean voltage would
+overestimate endurance at the end of discharge, which is where the
+feasibility decision is made. Integrating the real characteristic instead of
+assuming a constant voltage changes the pack total by \SI{1.3}{\percent}.
+
+Integrating the pack characteristic gives the energy budget of
+Table~\ref{tab:pack}.
+
+\begin{table}[htbp]
+\centering
+\caption{Pack energy budget.}
+\label{tab:pack}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Quantity & Value \\
+\midrule
+Total energy, 0 to \SI{100}{\percent} & \SI{840.3}{\watt\hour} \\
+Usable energy, \SI{100}{\percent} to the lower limit & \SI{698.3}{\watt\hour} \\
+Thirteen-hour night at \SI{45}{\watt} & \SI{585.0}{\watt\hour} \\
+Margin, starting fully charged & \SI{113.3}{\watt\hour} (\SI{19}{\percent}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The margin of Table~\ref{tab:pack} exists only if the pack reaches sunset
+fully charged, which determines the form of the failure. A cloudy day leaves
+the pack partially charged at nightfall, that night depletes it further, and
+the lower limit is reached on a subsequent day. The failure is progressive,
+and a weekly mean does not show it.
+
+The state of charge is saturated at unity as well as at the lower limit.
+Harvest arriving when the pack is already fully charged cannot be stored and
+does not contribute to the state, but is retained in the harvest totals of
+Table~\ref{tab:window-sweep} and therefore in the sustainable power of
+Equation~\eqref{eq:psust}. The harvest and sustainable power of the summer
+windows are consequently upper bounds, and the persistence verdicts depend on
+the state of charge, which the discarded fraction does not enter, and are
+unaffected. The magnitude of the discarded fraction is treated in
+Section~\ref{sec:limitations}.
+
+The lower limit is set at \SI{20}{\percent} state of charge on physical
+grounds: degradation accelerates below it, the voltage characteristic
+collapses below the knee so that downstream electronics lose their supply,
+and deep discharge can render a cell unsafe to recharge.
+
+When the state of charge reaches the limit the model holds it there and
+accumulates the demand not served as a separate quantity, denoted unmet
+energy. In reality no such saturation occurs: the aircraft would shed
+systems, descend, or be lost. Modelling that behaviour requires design
+decisions outside this column, and accumulating the deficit quantifies the
+severity of a failure without requiring them. In the reference case, day four
+spends \SI{15.3}{\hour} at the limit and accumulates \SI{554}{\watt\hour}.
+
+\section{Persistence criteria}
+\label{sec:persistence}
+
+An initial criterion required that the lower limit never be reached and that
+the final state of charge be no lower than that at the end of the first day.
+The intent is to remove the initial transient, the simulation beginning fully
+charged. The formulation compares two specific instants, each subject to the
+weather of its particular day, and produces the anomaly of
+Table~\ref{tab:anomaly}.
+
+\begin{table}[htbp]
+\centering
+\caption{Anomaly under the instant-comparison criterion. The harvest figures
+in this table predate the introduction of the chordwise curvature factor of
+Section~\ref{sec:camber} and stand 8.0 and 7.4 per cent above the
+corresponding rows of Table~\ref{tab:year-sweep}; the anomaly they illustrate
+concerns the ordering of the two years, which the correction does not alter.}
+\label{tab:anomaly}
+\begin{tabular}{@{}ccccl@{}}
+\toprule
+Year & Harvest & Unmet & Hours at limit & Verdict \\
+\midrule
+2016 & \SI{9534}{\watt\hour} & 0 & 0.0 & persistent \\
+2017 & \SI{9577}{\watt\hour} & 0 & 0.0 & not persistent \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 2017 window harvests \SI{43}{\watt\hour} more than 2016, leaves no demand
+unserved and never reaches the lower limit, and is nonetheless rejected. It
+fails by 1.4 points of state of charge, or \SI{12}{\watt\hour} over a week of
+9577, having ended the first day higher.
+
+The criterion was replaced by two independent conditions: that unmet energy
+be zero, and that the mean closing state of charge over the second half of
+the window not fall more than a threshold below that over the first half. The
+second quantity is termed the drain, and is signed positive when the second
+half closes lower than the first, so that a positive drain denotes erosion
+and a negative one recovery. Averaging over halves removes the dependence on
+a single day.
+
+The two conditions detect different failures and neither is sufficient alone.
+Unmet energy detects instantaneous failure. The window beginning on day 227
+leaves \SI{390}{\watt\hour} unserved and would be rejected on that account,
+while its drain of 0.006 is well inside the persistent group, because the
+state of charge recovers before the window closes. Drain detects slow erosion
+without instantaneous failure: the window beginning on day 196 is flat for
+six days and loses twelve points on the seventh, with unmet energy zero
+throughout.
+
+The drain threshold of 0.015 was placed in a gap instead of being chosen,
+and the separation of the two groups is the whole of its justification. Windows that hold lie between 0.001
+and 0.007; windows that erode lie between 0.031 and 0.061. The groups are
+separated by a factor of five and the threshold lies between them, with no
+case closer than a factor of two. An earlier value of 0.010 lay against the
+lower group with a margin of 1.5, which is a boundary determined by rounding.
+
+A limitation of the criterion should be recorded, and may be bounded. Drain
+is measured between the means of the two half-windows, whose centroids are
+separated by 3.5 days, so the threshold of 0.015 corresponds to an erosion of
+0.43 percentage points of state of charge per day. Extrapolated linearly over
+the 80 percentage points of usable range, an erosion at exactly the threshold
+would exhaust the battery in approximately six months of continuous
+operation, and would be classified as persistent throughout.
+
+Among the windows examined, those classified as persistent exhibit drains
+between 0.001 and 0.007, corresponding to 0.03 and 0.20 percentage points per
+day and to notional exhaustion times of approximately ninety and thirteen
+months respectively. The linear extrapolation is itself optimistic, since
+failure occurs when the daily minimum first reaches the lower limit rather
+than when the mean does. Establishing whether such erosion occurs requires
+simulation over a season rather than a week; the present model supports this,
+and it was not undertaken, because the mission requirement is stated over
+seven days.
+
+One further quantity is used throughout the results that follow and is
+defined here. The sustainable power of a window is the total harvest divided
+by the total elapsed time,
+\begin{equation}
+P_{\mathrm{sust}} = \frac{E_{\mathrm{harvest}}}{24 \cdot N_{\mathrm{days}}}
+\label{eq:psust}
+\end{equation}
+and represents the constant load that the window would support were storage
+unconstrained and lossless. It is reported alongside the persistence verdict
+because the two answer different questions: sustainable power exceeding the
+flight load is necessary for persistence and, as the 2018 case demonstrates,
+not sufficient.
+
+Reporting a ladder of criteria is more informative than a single verdict.
+Over the five years examined, three satisfy sustainable power exceeding the
+load, two leave no demand unserved, and two satisfy the full persistence
+criterion.
+
+\section{Sensitivity analysis}
+\label{sec:sensitivity}
+
+The sensitivity module distinguishes two classes of axis. Uncertainties are
+quantities that were not chosen and not measured, and carry error bars.
+Decisions are choices, and carry consequences. Ranking a choice against an
+unmeasured premise in a single table would imply that the two are comparable:
+an uncertainty is reduced by measurement, a decision is changed by deciding.
+
+The widths of the bands are not commensurable and the comparison between them
+requires justification. Each uncertainty axis is varied over the range within
+which its true value is believed to lie, so the efficiency factors receive
+three to five percentage points and the curvature factor six. The window, by
+contrast, is varied over the whole of the fire surveillance season, which is
+the range the specification leaves open, and not a range of ignorance. The
+comparison is therefore between how wrong the model might be and how much the
+specification could be changed, and it is legitimate only for the purpose to
+which it is put in Section~\ref{sec:window-sweep}: deciding where further
+effort is best applied. It would not be legitimate as a statement about
+probability, and none is made.
+
+The baseline case gives a harvest of \SI{6174}{\watt\hour}, unmet energy of
+\SI{1699}{\watt\hour} and a sustainable power of \SI{36.75}{\watt}.
+Figure~\ref{fig:sensitivity} shows the effect of each uncertainty axis over
+its declared band.
+
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{fig_sensitivity}
+\caption{Amplitude imparted to the unmet energy by each uncertainty axis over its declared band. The mission window, at \SI{1886}{\watt\hour}, lies off the scale and is marked.}
+\label{fig:sensitivity}
+\end{figure}
+
+Normalising by the width of the declared band changes the reading, as shown
+in Table~\ref{tab:sensitivity}.
+
+\begin{table}[htbp]
+\centering
+\caption{Sensitivity normalised by the width of the declared band. The last
+column is watt-hours per percentage point for the four multiplicative
+efficiency factors, per ampere-hour for battery capacity and per kelvin for
+NOCT; only the first four entries are directly comparable with one another.}
+\label{tab:sensitivity}
+\begin{tabular}{@{}l c c r@{}}
+\toprule
+Axis & Band & Amplitude & Amplitude per unit band \\
+\midrule
+Chordwise curvature   & \SI{6.0}{} pp & \SI{239}{\watt\hour} & 39.8 \\
+Mismatch and wiring   & \SI{5.0}{} pp & \SI{190}{\watt\hour} & 38.0 \\
+Conversion efficiency & \SI{3.0}{} pp & \SI{114}{\watt\hour} & 38.0 \\
+Tracking efficiency   & \SI{3.0}{} pp & \SI{114}{\watt\hour} & 38.0 \\
+Battery capacity      & \SI{7.6}{\ampere\hour} & \SI{138}{\watt\hour} & 18.2 \\
+NOCT                  & \SI{15}{\kelvin} & \SI{86}{\watt\hour} & 5.7 \\
+Flight load (decision) & \SIrange{40}{50}{\watt} & \SI{1282}{\watt\hour} & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The four multiplicative efficiency factors give essentially equal sensitivity
+per percentage point, as they must, all four multiplying the harvest
+identically in Equation~\eqref{eq:loss-chain}; residual differences arise
+from the non-linearity introduced by the battery lower limit. Their agreement
+constitutes a verification of the implementation.
+
+It follows that chordwise curvature heads the ranking of uncertainties by
+virtue of the width of its band rather than by the strength of the response
+to it, a distinction which the unnormalised presentation of Figure~\ref{fig:sensitivity} does
+not convey. Two subsidiary results close premises. NOCT is the least
+sensitive axis in the table: over \SIrange{40}{55}{\celsius} the unmet
+energy moves by \SI{86}{\watt\hour}, so cell temperature is the parameter
+about which the model may be most wrong without consequence, which converts
+the limitation of Section~\ref{sec:cell-temperature} from unmeasurable to
+unmeasurable and immaterial. Battery capacity is the only axis on which
+sustainable power does not move, remaining \SI{36.8}{\watt} at both extremes,
+acting through storage rather than capture.
+
+\section{Window and year sweeps}
+\label{sec:window-sweep}
+
+Holding the configuration fixed and varying the window start day, and
+separately holding the window fixed and varying the year, gives the results
+of Figure~\ref{fig:sweeps} and Tables~\ref{tab:window-sweep}
+and~\ref{tab:year-sweep}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{fig_sweeps}
+\caption{Left: harvest and harvest actually used across the window sweep, with the unmet energy on the right axis. Right: sustainable power by year with the window fixed at day 258, against the \SI{45}{\watt} flight load.}
+\label{fig:sweeps}
+\end{figure}
+
+Windows are indexed by day of the year throughout, so that in the leap years
+2016 and 2020 a given index falls one calendar day earlier than in the
+remaining three. The shift is smaller than the day-to-day variation within
+any window and is disregarded, but it is recorded because the year comparison
+is otherwise described as holding the date fixed.
+
+\begin{table}[htbp]
+\centering
+\caption{Window sweep, year 2020. The harvest a window can use follows from
+the energy balance over the window: since the pack begins fully charged, the
+harvest used equals the window consumption of \SI{7560}{\watt\hour} less the
+unmet energy and less any net reduction in the stored charge. The discarded
+fraction is the remainder of the harvest, which arrives while the pack cannot
+accept it. The net change in stored charge is estimated from the closing state
+of charge where it is reported and from the drain otherwise, two quantities
+defined over different intervals, so the used column is accurate to some tens
+of watt-hours and the discarded fraction to a few tenths of a point.}
+\label{tab:window-sweep}
+\begin{tabular}{@{}l r r c r r@{}}
+\toprule
+Start & Harvest & Used & Disc. & $P_{\mathrm{sust}}$ & Unmet \\
+\midrule
+181 (June)      & \SI{13843}{\watt\hour} & \SI{7560}{\watt\hour} & \SI{45.4}{\percent} & \SI{82.4}{\watt} & 0 \\
+196             & \SI{12265}{\watt\hour} & \SI{7459}{\watt\hour} & \SI{39.2}{\percent} & \SI{73.0}{\watt} & 0 \\
+212 (July)      & \SI{12557}{\watt\hour} & \SI{7560}{\watt\hour} & \SI{39.8}{\percent} & \SI{74.7}{\watt} & 0 \\
+227             & \SI{9175}{\watt\hour}  & \SI{7165}{\watt\hour} & \SI{21.9}{\percent} & \SI{54.6}{\watt} & \SI{390}{\watt\hour} \\
+243             & \SI{10717}{\watt\hour} & \SI{7560}{\watt\hour} & \SI{29.5}{\percent} & \SI{63.8}{\watt} & 0 \\
+258 (September) & \SI{6174}{\watt\hour}  & \SI{6174}{\watt\hour} & 0 & \SI{36.8}{\watt} & \SI{1699}{\watt\hour} \\
+273             & \SI{6334}{\watt\hour}  & \SI{6334}{\watt\hour} & 0 & \SI{37.7}{\watt} & \SI{1433}{\watt\hour} \\
+288 (October)   & \SI{5293}{\watt\hour}  & \SI{5293}{\watt\hour} & 0 & \SI{31.5}{\watt} & \SI{1886}{\watt\hour} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The used column is not constant across the surplus windows. Day 196 delivers
+\SI{101}{\watt\hour} less than the consumption because it closes twelve
+points of state of charge below where it opened, and day 227 delivers
+\SI{390}{\watt\hour} less because that much demand was never served. Both
+quantities appear in the same balance, which is why the discarded fraction is
+not simply a function of the harvest.
+
+\begin{table}[htbp]
+\centering
+\caption{Year sweep, window fixed at day 258.}
+\label{tab:year-sweep}
+\begin{tabular}{@{}ccccl@{}}
+\toprule
+Year & Harvest & Sustainable & Unmet & Persistent \\
+\midrule
+2016 & \SI{8830}{\watt\hour} & \SI{52.6}{\watt} & 0 & yes \\
+2017 & \SI{8918}{\watt\hour} & \SI{53.1}{\watt} & 0 & yes \\
+2018 & \SI{8411}{\watt\hour} & \SI{50.1}{\watt} & \SI{291}{\watt\hour} & no \\
+2019 & \SI{6187}{\watt\hour} & \SI{36.8}{\watt} & \SI{1255}{\watt\hour} & no \\
+2020 & \SI{6174}{\watt\hour} & \SI{36.8}{\watt} & \SI{1699}{\watt\hour} & no \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The window sweep spans a factor of 2.6 between June and October in harvest,
+and a range of \SI{1886}{\watt\hour} in unmet energy. In harvest actually
+used the factor collapses to 1.4, and that residue is entirely attributable
+to the deficit windows: among the surplus windows the used harvest varies by
+\SI{5}{\percent}, since a pack that begins fully charged cannot close the
+window with a net gain. Sustainable power above the flight load therefore
+measures the resource available to the aircraft, which is a different
+quantity from the energy it could employ. The two coincide only where the
+window is in deficit. The year sweep spans \SI{1699}{\watt\hour} of unmet
+energy, which exceeds in magnitude the \SI{1386}{\watt\hour} by which the
+baseline case fails to balance harvest against consumption over the window.
+The two quantities are distinct. The balance is the arithmetic difference
+between harvest and demand, whereas unmet energy is the portion of demand the
+battery could not serve at the time it was required. They are compared here
+only for scale. The baseline year, 2020, is among the two poorest in the
+sample; three of the five years give sustainable powers of
+\SIrange{50}{53}{\watt}, above the \SI{45}{\watt} flight load.
+
+The two poorest years illustrate the argument of
+Section~\ref{sec:model-structure} more sharply than the daily comparison
+given there. The 2019 and 2020 windows harvest 6187 and
+\SI{6174}{\watt\hour}, a difference of thirteen watt-hours, and leave 1255
+and \SI{1699}{\watt\hour} of demand unserved, a difference of
+\SI{444}{\watt\hour}. Harvest that is equal to within a fifth of a per cent
+produces unmet energies differing by more than a third. What separates them
+is when the energy arrives, not how much of it there is.
+
+Day 196 is a separate case: it harvests \SI{12265}{\watt\hour}, leaves no
+demand unserved, and does not persist, being flat for six days and losing
+twelve points of state of charge on the seventh. The window closes by
+expending reserve, which is the condition the drain criterion of
+Section~\ref{sec:persistence} exists to detect.
+
+Collecting the factors by magnitude gives Table~\ref{tab:factors}.
+
+\begin{table}[htbp]
+\centering
+\caption{Factors ordered by the amplitude they impart to the unmet energy
+over the window.}
+\label{tab:factors}
+\begin{tabular}{@{}p{4.6cm} c l p{3.2cm}@{}}
+\toprule
+Factor & Amplitude & Type & Determined by \\
+\midrule
+Mission window & \SI{1886}{\watt\hour} & decision & specification \\
+Year, weather & \SI{1699}{\watt\hour} & irreducible & --- \\
+Flight load & \SI{1282}{\watt\hour} & decision & trajectory column \\
+Array area, 86 $\to$ \SI{75}{\percent} of the AS-2 module area & \SI{471}{\watt\hour} & sensitivity & see Section~\ref{sec:array} \\
+Chordwise curvature & \SI{239}{\watt\hour} & uncertainty & wing geometry \\
+Mismatch & \SI{190}{\watt\hour} & uncertainty & wing manufacture \\
+Battery capacity & \SI{138}{\watt\hour} & uncertainty & specification \\
+Conversion efficiency & \SI{114}{\watt\hour} & uncertainty & this column \\
+Tracking efficiency & \SI{114}{\watt\hour} & uncertainty & this column \\
+NOCT & \SI{86}{\watt\hour} & uncertainty & immaterial \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The study was initiated on the premise that tracking efficiency would govern
+the verdict, with an attributed range of \SIrange{450}{900}{\watt\hour}. The
+premise is not supported. The attributed range was inflated against the
+literature of Table~\ref{tab:po-losses}, which gives losses of
+\SI{0.1}{\percent} under ideal uniform illumination, \SI{1.7}{\percent} under
+the EN 50530 dynamic profile and \SI{3.5}{\percent} in the field under broken
+cloud; \SI{900}{\watt\hour} is \SI{15}{\percent} of the reference harvest and
+exceeds every published figure by a factor of four. The values measured in
+Section~\ref{sec:tracking-eff} fall inside the published range. The sensitivity analysis places
+tracking fifth among the uncertainties, and the window and the year exceed
+every model uncertainty by an order of magnitude.
+
+Two conventions are in use in the preceding paragraph and should be
+separated. Losses quoted as percentages are fractions of harvest, so the 3 pp
+band assigned to tracking corresponds to \SI{185}{\watt\hour} of harvest over
+the window. The amplitudes of Table~\ref{tab:factors} are stated in unmet
+energy, in which the same band spans \SI{114}{\watt\hour}; the ratio between
+the two is the 0.62 of limitation L9. The original attribution of
+\SIrange{450}{900}{\watt\hour} was expressed in harvest and is compared as
+such.
+
+The revised statement requires care in its formulation, since
+Table~\ref{tab:factors} does not support the proposition that the verdict is
+independent of the vehicle. Two of the three largest axes are vehicle
+properties: the flight load, at \SI{1282}{\watt\hour}, is determined by the
+aerodynamics, mass and propulsion of the airframe, notwithstanding that it
+reaches this column as an input from another; and the array area, at
+\SI{471}{\watt\hour}, inverts the verdict in two of the five years examined.
+The classification of the flight load as a decision rather than an
+uncertainty describes how the work was divided between columns, which is not
+a statement about the physics.
+
+The statement that the results support is the following. The mission window
+and the meteorology of the year flown dominate every uncertainty internal to
+this column by an order of magnitude, at 1886 and \SI{1699}{\watt\hour}
+against \SI{239}{\watt\hour} for the largest. The flight load and the array
+area remain design levers of magnitude comparable to the window. They, and
+not the converter, are what would move the verdict. In mid-September the
+sustainable power ranges from 37 to \SI{53}{\watt} across the years examined
+against a \SI{45}{\watt} load, so the verdict changes sign within ordinary
+meteorological variability, whereas in July the mission closes with margin in
+every year tested. The mean is not sufficient as a criterion, since the 2018
+case has sustainable power above the load and still leaves
+\SI{291}{\watt\hour} unserved.
+
+Within that picture, tracking efficiency is the largest quantity this column
+can itself reduce, at \SI{114}{\watt\hour}, and the testbench of Chapter~\ref{ch:testbench} is
+the only instrument by which it may be measured. That it is not the dominant
+term is itself a result, and is discussed as such in
+Section~\ref{sec:ch3-summary}.
+
+\section{Mass-capacity trade-off}
+\label{sec:mass-tradeoff}
+
+The result of Section~\ref{sec:window-sweep} implies that viability is
+improved by moving the window or reducing the load, rather than by enlarging
+the array or improving the tracker. The intuitive alternative, a larger
+battery, follows from reading the constraint as storage. It was examined
+explicitly, because the arithmetic alone does not settle it.
+
+Cruise power scales approximately as $W^{1.5}$. Filling the
+\SI{0.57}{\kilogram} structural margin with cells at
+\SI{251}{\watt\hour\per\kilogram} therefore adds \SI{143}{\watt\hour} of
+capacity once, against a cruise power rising from 45.0 to \SI{50.7}{\watt},
+or \SI{5.66}{\watt} of continuous consumption amounting to
+\SI{952}{\watt\hour} over the window. That comparison invites the objection
+that capacity and energy are not equivalent: if the binding constraint were
+the nocturnal crossing rather than the weekly balance, capacity arriving when
+required could outweigh a larger figure spread across the window.
+
+That objection is tested by moving both quantities together in the same
+seven-day model, which gives Table~\ref{tab:mass}. Pack energy is quoted
+there on the nominal convention, being the product of charge capacity and
+nameplate voltage, and is therefore not directly comparable with the
+integrated figure of Table~\ref{tab:pack}; the ratio between the two
+conventions is the \SI{1.3}{\percent} established in
+Section~\ref{sec:battery-model}.
+
+\begin{table}[htbp]
+\centering
+\caption{Effect of additional battery mass, with the corresponding cruise
+load.}
+\label{tab:mass}
+\begin{tabular}{@{}c c c c r r@{}}
+\toprule
+Additional cells & Mass & Cruise load & Pack energy & Unmet & Hours at limit \\
+\midrule
+\SI{0}{\kilogram}    & \SI{6.93}{\kilogram} & \SI{45.0}{\watt} & \SI{829}{\watt\hour} & \SI{1699}{\watt\hour} & 42.8 \\
+\SI{0.20}{\kilogram} & \SI{7.13}{\kilogram} & \SI{47.0}{\watt} & \SI{880}{\watt\hour} & \SI{1934}{\watt\hour} & 46.2 \\
+\SI{0.40}{\kilogram} & \SI{7.33}{\kilogram} & \SI{49.0}{\watt} & \SI{930}{\watt\hour} & \SI{2162}{\watt\hour} & 50.0 \\
+\SI{0.57}{\kilogram} & \SI{7.50}{\kilogram} & \SI{50.7}{\watt} & \SI{973}{\watt\hour} & \SI{2362}{\watt\hour} & 52.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The degradation is monotonic, so no interior optimum exists. The binding
+constraint is the weekly balance and not the night: the additional
+capacity does not reach sunset fully charged. The harvest was already
+insufficient to fill the capacity present.
+
+\section{Limitations of the model}
+\label{sec:limitations}
+
+The results of Sections~\ref{sec:sensitivity} to~\ref{sec:mass-tradeoff} are
+subject to nine limitations, quantified below where quantification is
+possible. They are collected here instead of being dispersed through the
+text, so that the conclusions may be assessed against them together.
+
+\paragraph{L1. Ohmic loss in the battery is not represented.} Assumption A4
+neglects the pack internal resistance, taken as \SI{50}{\milli\ohm} for the
+6S12P configuration, on the grounds that the resulting terminal voltage
+deviation is small: at the peak charging current of \SI{5.5}{\ampere} the
+drop is \SI{0.28}{\volt} against a bus voltage of approximately
+\SI{23}{\volt}. The associated dissipation, however, is not negligible in the
+energy budget. Integrating the loss over a clear-sky day at the reference
+site gives \SI{9.5}{\watt\hour} against a harvest of
+\SI{1206}{\watt\hour}, or \SI{0.79}{\percent}; scaled to the reference window
+this corresponds to approximately \SI{49}{\watt\hour}. The omission therefore
+biases the harvest optimistically by an amount comparable to the NOCT axis of
+Table~\ref{tab:sensitivity} and smaller than the tracking axis. It does not
+affect the ordering of Table~\ref{tab:factors}, and the loss enters with the
+opposite sign to the conservatism established in
+Section~\ref{sec:cell-temperature}, which is an order of magnitude larger.
+
+\paragraph{L2. The flight load is treated as constant and is a lower bound.}
+For the reasons given in Section~\ref{sec:mission-interface} the value of
+\SI{45}{\watt} excludes climb transients, wind penalty and turning flight.
+Since the load axis has the largest amplitude of any in
+Table~\ref{tab:factors}, at \SI{1282}{\watt\hour} over
+\SIrange{40}{50}{\watt}, this limitation is material: a realistic duty cycle
+including climb would move the verdict further from feasibility, not towards
+it. The conclusion of Section~\ref{sec:window-sweep} is therefore robust to
+this limitation in direction, though not in magnitude.
+
+\paragraph{L3. Two factors in Equation~\eqref{eq:loss-chain} are declared
+rather than measured.} The mismatch allowance of Section~\ref{sec:mismatch}
+and the conversion efficiency of Section~\ref{sec:conv-track} are engineering
+estimates. Their bands are themselves asserted rather than derived, so the
+amplitudes attributed to them in Table~\ref{tab:sensitivity} constitute
+second-order estimates. The mismatch allowance cannot be established before
+the wing is built; the conversion efficiency is measured in Chapter~\ref{ch:bench}.
+
+\paragraph{L4. Uniform illumination is assumed.} Assumption A1 excludes
+partial shading from the energy budget entirely. The mechanism is real and
+its effect on the tracker is quantified in Chapter~\ref{ch:testbench}, but its frequency of
+occurrence over a mission is not established, and no allowance for it appears
+in Equation~\eqref{eq:loss-chain}.
+
+\paragraph{L5. The persistence criterion is bounded by the window length.} As
+established in Section~\ref{sec:persistence}, an erosion at the drain
+threshold exhausts the usable range in approximately six months while being
+classified as persistent throughout.
+
+\paragraph{L6. Three optical and operational mechanisms are absent from
+Equation~\eqref{eq:loss-chain}.} Reflection at the encapsulant under oblique
+incidence is not represented; the chordwise factor of
+Section~\ref{sec:camber} accounts only for the difference between rows,
+leaving out the incidence-angle loss common to both, which is material in
+September when the solar elevation is low. Second, harvest is integrated in a
+fixed plane, whereas a surveillance pattern comprises sustained turns, the
+cosine loss at a bank angle of \SI{20}{\degree} being of the order of several
+per cent. Third, curtailment is not represented: harvest occurring while the
+pack is fully charged is included in the totals of
+Table~\ref{tab:window-sweep} although it could not be stored.
+
+The magnitude of the third effect is large enough to require a figure rather
+than a caveat. In a window whose harvest exceeds consumption, the pack begins
+full, is drawn down by \SI{585}{\watt\hour} overnight and recharged during
+the day, so that in steady operation the storable harvest is bounded by the
+daily consumption of \SI{1080}{\watt\hour}. On that basis the window
+beginning on day 181 discards \SI{45}{\percent} of its harvest, those
+beginning on days 196 and 212 discard 39 and \SI{40}{\percent}, that
+beginning on day 243 discards \SI{30}{\percent}, and that beginning on day
+227, which is in surplus but leaves demand unserved, discards
+\SI{22}{\percent}. The September and October windows are in deficit and
+discard nothing. The values are tabulated in
+Table~\ref{tab:window-sweep}. The harvest and sustainable power of the summer
+windows in Table~\ref{tab:window-sweep} are upper bounds by those
+proportions, and the factor of 2.6 between June and October falls to 1.4 when
+expressed in harvest used. The estimate assumes the pack reaches full charge
+each day, which the zero unmet energy of those windows supports but which was
+not verified directly.
+
+\paragraph{L7. The tracking efficiency of Chapter~\ref{ch:testbench} is measured against a
+deterministic plant.} The values reported there are obtained with the
+production firmware in the loop, but against a model representing neither
+analogue-to-digital quantisation, sensor noise and tolerance, nor the
+switching ripple present on the real converter. They bound the efficiency of
+the algorithm against its own plant rather than the tracking efficiency of
+the assembled system, and the four significant figures with which the settled
+value is reported express how reproducible the model is, and not how accurate
+the quantity. The value carried in Equation~\eqref{eq:loss-chain} is
+accordingly the conservative placeholder of Section~\ref{sec:conv-track};
+substitution awaits the bench measurement of Chapter~\ref{ch:bench}.
+
+\paragraph{L8. The meteorological sample comprises five years.} The years
+2016 to 2020 were selected as the most recent available when the series were
+retrieved, and not on the basis of their results. The sample is nonetheless
+small for a quantity that Section~\ref{sec:window-sweep} identifies as
+dominant, and the result would be more properly expressed as a persistence
+frequency over the full available record than as a verdict on individual
+years. Separately, the uncertainty of the PVGIS product does not appear among
+the axes of Section~\ref{sec:sensitivity}. Annual aggregates are accurate to
+a few per cent and are therefore unlikely to rival the inter-annual
+dispersion reported here; the direct-diffuse decomposition, which enters
+Table~\ref{tab:camber} directly, is considerably less reliable and its
+uncertainty is not propagated.
+
+\paragraph{L9. The sensitivity analysis is evaluated at a saturated operating
+point.} The baseline case spends \SI{42.8}{\hour} of the window at the lower
+limit of state of charge, so a substantial fraction of any additional harvest
+arrives while the pack is empty and is used in full. The ratio of unmet
+energy to harvest over the curvature band is 0.65 and not unity, the
+remaining \SI{35}{\percent} being harvest that arrives while the pack is not
+at the limit and that is either stored and never required, or retained in the
+pack when the window closes. In a marginal case the pack reaches the limit
+less often, so a larger fraction of any additional harvest would arrive when
+it cannot be used and the ratio would be expected to fall further. That
+expectation has not been measured and is stated as such. The amplitudes of
+Table~\ref{tab:sensitivity} are accordingly upper bounds on the sensitivity,
+and the assertion of Section~\ref{sec:window-sweep} that the uncertainties
+are an order of magnitude below the window and year is conservative in that
+respect.
+
+The converse does not follow, and is the reason this limitation is recorded.
+What determines the verdict is not the amplitude but whether an uncertainty
+can move the unmet energy through zero, and that depends on the margin and not
+on the sensitivity. The 2018 window fails by \SI{291}{\watt\hour}, which
+is comparable to the bands of individual axes, and whether any of them, or
+any combination, inverts that verdict was tested directly. A preliminary
+estimate did not resolve the question and shows why the computation was
+necessary. The sensitivity of \SI{39.8}{\watt\hour} per percentage point
+decomposes into the harvest per percentage point, which is
+\SI{61.7}{\watt\hour} in the reference window, multiplied by the ratio of
+0.65 above. In the 2018 window the harvest is larger, at
+\SI{84.1}{\watt\hour} per percentage point, while the ratio is expected to be
+smaller, and the two effects oppose one another. Summing the four
+multiplicative axes from the baseline to the favourable extreme of each band,
+the result straddles the \SI{291}{\watt\hour} required: a ratio near 0.40
+falls short of inverting the verdict and a ratio near 0.50 exceeds it. The
+estimate alone therefore could not settle the question.
+
+The deterministic computation resolves it. With all six uncertainty axes
+simultaneously at their favourable extremes, unmet energy falls from 291 to
+\SI{155}{\watt\hour} in the 2018 window and from 1255 to
+\SI{978}{\watt\hour} in the 2019 window; neither inverts. Since a single
+point more favourable than every band allows does not invert the verdict, no
+combination sampled within those bands does either, and the Monte Carlo
+estimate of the persistence fraction is accordingly unnecessary.
+
+Limitations L1 and L2 act in opposite directions to the conservatism
+established in Section~\ref{sec:cell-temperature}, which is of the order of
+\SI{356}{\watt\hour}. The net bias is therefore not determined by any one of
+them, and no correction has been applied: correcting a subset of known biases
+while others remain unquantified would improve the precision of the model
+without improving its accuracy, and would obscure which of the two had been
+done.
+
+\section{Summary}
+\label{sec:ch3-summary}
+
+The energy model of this chapter fixes the requirements for the converter
+design of Chapter~\ref{ch:converter} and establishes three results carried
+forward, subject to
+the limitations of Section~\ref{sec:limitations}.
+
+The first is negative and is the principal result of the chapter. The premise
+that tracking efficiency governs the feasibility verdict is false by an order
+of magnitude: the mission window and the year of flight move the outcome by
+1886 and \SI{1699}{\watt\hour}, against \SI{114}{\watt\hour} for tracking
+across its declared band. The consequence for this column is that the
+converter cannot be justified by its contribution to the verdict, and must be
+justified instead as the closure of the largest uncertainty the column is
+able to reduce, and as the subsystem that prior work in this class bought in
+instead of designing (Section~\ref{sec:position}). The consequence for
+subsequent work on platforms of this class is that effort is better applied
+to the mission window, the flight load and the array area, which are the
+three levers of comparable magnitude.
+
+The second is that the mean is not a sufficient criterion. A window with
+sustainable power above the flight load can still leave demand unserved, and
+the criteria of Section~\ref{sec:persistence} were reformulated to detect
+exactly that. The third is that additional battery capacity does not improve
+the outcome at any point within the available mass margin. The binding
+constraint is the weekly balance, not the night.

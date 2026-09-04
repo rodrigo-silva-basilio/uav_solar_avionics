@@ -1,0 +1,124 @@
+% =====================================================================
+% Abstract and Resumo
+%
+% ERRATA v10 APPLIED HERE. Three figures changed against relatorio_v8:
+%   95.33 % -> 98.24 %   (case d3, floor at 50 W/m2; d2 was contaminated)
+%   five defects -> four (the fifth was a 14 Aug finding, not a testbench one)
+%   127 checks   -> 138, and the sentence reworded to remove the anachronism
+% Do not revert these without reading RECOVERY.md.
+% =====================================================================
+
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+\markboth{Abstract}{Abstract}
+
+This work concerns the power electronics of a solar-powered unmanned aerial
+vehicle intended for persistent wildfire surveillance over central Portugal,
+and covers the chain from the mission energy budget through the design of a
+\SI{48}{\volt} to \SI{24}{\volt} synchronous buck converter with maximum
+power point tracking, its control law and firmware, and the validation of
+both against a closed-loop plant model.
+
+An energy model was constructed in which each loss corresponds to an
+identified physical mechanism, using hourly satellite-derived irradiance and
+air temperature for the mission site. Sensitivity analysis over that model
+shows that the choice of mission window and the meteorology of the year flown
+dominate every uncertainty internal to the power electronics by an order of
+magnitude, moving the unmet energy by \SI{1886}{\watt\hour} and
+\SI{1699}{\watt\hour} against \SI{239}{\watt\hour} for the largest such
+uncertainty. Over the years 2016 to 2020, sustainable power over the same
+seven days of the year ranges from \SI{36.8}{\watt} to \SI{53.1}{\watt}
+against a flight load of \SI{45}{\watt}, so that the feasibility verdict
+changes sign within ordinary meteorological variability. The flight load and
+the array area remain design levers of magnitude comparable to the window
+itself.
+
+A testbench was developed in which the compiled production firmware exchanges
+measurements and duty commands with a non-linear model of the array and
+converter, in lock-step. By the taxonomy of Section~\ref{sec:validation}
+the arrangement is software-in-the-loop, the firmware executing on a host
+machine rather than on the target processor; the cycle budget of the control
+routine was measured separately on the target and is reported in
+Chapter~7.
+The testbench measures tracking efficiency, a quantity that enters the
+energy
+budget multiplicatively, is stated by no datasheet, and cannot be obtained
+outdoors because it requires repeatable illumination. Against that plant the
+% VERIFY: 99.96 % is the value of Tables 7.1 and 7.2.  If the
+% cold-start uniform run really gives 99.99 %, add that case to
+% Table 7.1 and revert this and the three sites flagged below.
+tracker retains \SI{99.96}{\percent} of the available power in settled
+conditions, \SI{99.76}{\percent} under the manoeuvre rate imposed by the
+trajectory column, \SI{96.24}{\percent} at a cloud-edge irradiance rate, and
+\SI{98.24}{\percent} at the same rate under low irradiance. The plant is
+deterministic and represents neither sensor noise nor quantisation, so these
+figures bound the algorithm against its own model and are not substituted
+into the energy budget. The testbench additionally identified four firmware
+defects that neither static analysis nor the automated unit checks then in
+place had detected; the suite has since grown to 138 checks.
+
+The converter has been fabricated and awaits bench characterisation.
+
+\vspace{1em}
+\noindent\textbf{Keywords:} solar UAV, maximum power point tracking,
+synchronous buck converter, software-in-the-loop validation, perpetual
+endurance.
+
+\cleardoublepage
+
+% ---------------------------------------------------------------------
+\chapter*{Resumo}
+\addcontentsline{toc}{chapter}{Resumo}
+\markboth{Resumo}{Resumo}
+
+Este trabalho trata a eletrónica de potência de um veículo aéreo não
+tripulado movido a energia solar, destinado a vigilância persistente de
+incêndios em Portugal central, e cobre a cadeia desde o orçamento energético
+da missão até ao projeto de um conversor redutor síncrono de \SI{48}{\volt}
+para \SI{24}{\volt} com seguimento do ponto de máxima potência, à sua lei de
+controlo e firmware, e à validação de ambos contra um modelo de planta em
+malha fechada.
+
+Construiu-se um modelo de energia em que cada perda corresponde a um
+mecanismo físico identificado, usando séries horárias de irradiância e
+temperatura do ar obtidas por satélite para o local da missão. A análise de
+sensibilidade sobre esse modelo mostra que a escolha da janela de missão e a
+meteorologia do ano em que se voa dominam, por uma ordem de grandeza, todas
+as incertezas internas à eletrónica de potência, deslocando a energia não
+servida em \SI{1886}{\watt\hour} e \SI{1699}{\watt\hour} contra
+\SI{239}{\watt\hour} para a maior dessas incertezas. Entre 2016 e 2020, a
+potência sustentável nos mesmos sete dias do ano varia entre \SI{36.8}{\watt}
+e \SI{53.1}{\watt} contra uma carga de voo de \SI{45}{\watt}, pelo que o
+veredito de viabilidade muda de sinal dentro da variabilidade meteorológica
+normal. A carga de voo e a área de células instaladas permanecem alavancas de
+projeto de magnitude comparável à da própria janela.
+
+Desenvolveu-se uma bancada na qual o firmware de produção compilado troca
+medições e comandos de razão cíclica com um modelo não-linear do painel e do
+conversor, em passo sincronizado. Pela taxonomia da
+Secção~\ref{sec:validation} o arranjo é \emph{software-in-the-loop},
+executando o firmware num computador anfitrião e não no processador alvo; o
+orçamento de ciclos da rotina de controlo foi medido separadamente no alvo e
+é reportado no Capítulo~7. A bancada mede a eficiência de seguimento,
+grandeza que entra multiplicativamente no orçamento energético, que nenhuma
+folha de dados enuncia, e que não pode ser obtida ao ar livre por exigir
+iluminação repetível. Contra essa planta o seguidor retém
+% VERIFY: ver nota no Abstract.
+\SI{99.96}{\percent} da potência disponível em regime, \SI{99.76}{\percent}
+sob a taxa de manobra imposta pela coluna de trajetória, \SI{96.24}{\percent}
+à taxa de irradiância de uma frente de nuvem, e \SI{98.24}{\percent} à mesma
+taxa sob irradiância reduzida. A planta é determinística e não representa
+ruído de sensor nem quantização, pelo que estes valores limitam o algoritmo
+contra o seu próprio modelo e não são substituídos no orçamento energético. A
+bancada identificou ainda quatro defeitos de firmware que nem a análise
+estática nem as verificações unitárias automáticas então existentes
+detetaram; o conjunto cresceu entretanto para 138 verificações.
+
+O conversor foi fabricado e aguarda caracterização em bancada.
+
+\vspace{1em}
+\noindent\textbf{Palavras-chave:} UAV solar, seguimento do ponto de máxima
+potência, conversor redutor síncrono, validação \emph{software-in-the-loop},
+autonomia perpétua.
+
+\cleardoublepage

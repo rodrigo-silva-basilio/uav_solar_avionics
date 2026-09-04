@@ -1,0 +1,141 @@
+% =====================================================================
+% Chapter 1 - Introduction
+%
+% ERRATA v10 APPLIED in Section 1.4, two places:
+%   - the L9 sentence, now that corner_case.py has computed the corner
+%   - "five firmware defects ... 127 automated unit checks" reworded
+% =====================================================================
+\chapter{Introduction}
+\label{ch:introduction}
+
+\section{Context}
+\label{sec:context}
+
+The effectiveness of wildfire surveillance in central Portugal is
+constrained principally by loiter time, not by detection technology.
+Fixed watchtowers afford continuous coverage of a fixed sector, whereas
+manned aircraft afford broad coverage for the duration of a sortie; an
+aircraft capable of remaining airborne indefinitely would combine both
+properties. Solar power constitutes the only propulsion route by which
+indefinite endurance is physically attainable at the scale of a small
+airframe, and is accordingly the configuration considered here.
+
+The governing principle is that of perpetual endurance: if the energy
+harvested during daylight exceeds the energy consumed over a full diurnal
+cycle, and the surplus can be stored, the aircraft need not land.
+Oettershagen et al.\ demonstrated the principle with the AtlantikSolar
+platform, which in 2015 completed a continuous flight of \SI{81.5}{\hour}
+across four nights~\cite{oettershagen2017}. That demonstration established
+that the concept is realisable; it did not establish the conditions under
+which it is realisable, which must be determined separately for each
+combination of airframe, location and season.
+
+The requirement is stricter than a comparison of daily totals. It demands
+that the surplus be accommodated within the battery, that the battery attain
+full charge by sunset, and that both conditions hold on each day of the
+mission rather than in the mean. A system may satisfy the comparison of
+totals and nonetheless fail, as the system examined here does: it accumulates
+a surplus of \SI{294}{\watt\hour} on the first day of the reference window
+and exhausts its battery on the third.
+
+\section{The converter and its role}
+\label{sec:converter-role}
+
+The aircraft carries a photovoltaic array on the wing and a lithium-ion
+battery in the fuselage. These cannot be connected directly. The array is a
+non-linear source whose current-voltage characteristic possesses a single
+point of maximum power; connecting it to a battery clamps it to the battery
+voltage, which is far from that point. The battery, in turn, would be damaged
+by the array open-circuit voltage.
+
+A converter is therefore required, and must perform three functions at once:
+reduce the voltage, hold the array at its maximum power point as illumination
+and temperature displace that point, and limit current and temperature under
+fault conditions. The efficiency of the second function, hereafter the
+tracking efficiency, enters the mission energy budget as a multiplicative
+factor. It differs from every other factor in that budget by being a property
+of the algorithm and the system together rather than of any component. No
+datasheet states it, and it cannot be inferred from conversion efficiency.
+Nor can it be measured outdoors, because measurement presupposes illumination
+that repeats between runs.
+
+\section{Objectives and scope}
+\label{sec:objectives}
+
+This work constitutes the power electronics column of a wider feasibility
+study, the term \emph{column} denoting throughout a subsystem allocated to
+one investigator and delivered as a self-contained study. The trajectory
+optimisation column, which supplies the flight power profile and the
+manoeuvre envelope, is the subject of a parallel dissertation; the interface
+between the two is stated in Section~\ref{sec:mission-interface}.
+
+The objectives are:
+
+\begin{enumerate}
+  \item to construct an energy model of the mission in which every loss is
+        traceable to a physical mechanism, and to determine what the
+        feasibility verdict depends upon;
+  \item to design, fabricate and characterise a converter meeting the
+        requirements that model imposes;
+  \item to design and implement the control law and tracking algorithm, and
+        to establish stability across the operating envelope;
+  \item to determine the tracking efficiency of the implemented algorithm,
+        which requires an instrument capable of repeatable illumination
+        transients, and to establish the conditions under which that
+        determination bounds the tracking efficiency of the assembled system.
+\end{enumerate}
+
+The scope excludes the airframe, propulsion, flight control and
+communications payload, and excludes flight testing. The deliverable hardware
+is a single $100 \times 100$~mm printed circuit board.
+
+\section{Contributions}
+\label{sec:contributions}
+
+The contributions closed at the time of writing are as follows.
+
+\paragraph{A decomposition of the energy model that permits sensitivity
+analysis.} The model as inherited contained a single aggregate factor
+conflating array packing geometry, cell temperature and tracking efficiency,
+the last of which was additionally counted twice. With the three effects
+fused, none could be varied independently
+(Section~\ref{sec:decomposition}).
+
+\paragraph{A refutation of the premise on which the study was initiated.}
+That premise held tracking efficiency to govern the feasibility verdict, with
+an attributed range of \SIrange{450}{900}{\watt\hour}. The modelled amplitude
+across its declared band is \SI{114}{\watt\hour}, while the mission window
+and the year of flight move the unmet energy by \SI{1886}{\watt\hour} and
+\SI{1699}{\watt\hour}, exceeding every uncertainty internal to this column by
+an order of magnitude (Section~\ref{sec:window-sweep}). What the analysis
+establishes is a difference of amplitude, and not an impossibility.
+Section~\ref{sec:limitations} tests whether the six uncertainty axes could
+jointly invert the verdict in the two marginal cases the model produces: they
+do not. The levers of magnitude comparable to the window are the flight load
+and the array area. A convergent result exists in earlier work at this
+institution, where it was attributed to a different cause
+(Section~\ref{sec:prior-work}).
+
+\paragraph{A control design with stability established across the envelope.}
+The plant resonance moves by a factor of 2.2 with the operating point and the
+DC gain by a factor of four; the loop gain is shown to decrease monotonically
+above crossover and not to return to \SI{0}{\decibel} anywhere in the
+envelope.
+
+\paragraph{A closed-loop testbench measuring the tracking efficiency of the
+implemented algorithm}, reported under four distinct illumination conditions,
+and identifying four firmware defects that neither static analysis nor the
+automated unit checks then in place had detected. The suite has since grown
+to 138 checks, twelve of which were added in consequence of the
+partial-shading work of Chapter~\ref{ch:testbench}.
+
+\section{Outline}
+\label{sec:outline}
+
+Chapter~2 reviews solar UAV endurance, MPPT algorithms, validation
+methodology and prior work at this institution. Chapter~3 develops the energy
+model and the sensitivity and window analyses that follow from it.
+Chapter~4 presents the converter design; Chapter~5 the plant model, control
+law and stability argument; Chapter~6 the firmware. Chapter~7 treats partial
+shading and the global sweep. Chapter~8 reports the bench characterisation.
+Chapter~9 concludes.

@@ -1,0 +1,394 @@
+\chapter{Plant model and control design}
+\label{ch:control}
+
+\section{Control objectives and their conflict}
+\label{sec:control-problem}
+
+The manipulated variable is the duty cycle. Two quantities must be regulated
+through it, and they compete. The voltage loop holds the array at the
+reference produced by the tracking algorithm; the current loop holds the
+output below \SI{14}{\ampere}. Both cannot be satisfied simultaneously when
+the array can deliver more power than the battery may accept, so the
+architecture must arbitrate rather than merely regulate. That observation
+governs the choice of method in Section~\ref{sec:why-classical} and the
+arbitration rule of Section~\ref{sec:selector}.
+
+Three time scales separate cleanly. Switching runs at
+\SI{100}{\kilo\hertz}, the regulation loops at \SI{10}{\kilo\hertz} with a
+crossover near \SI{100}{\hertz}, and the tracking algorithm at
+\SI{100}{\hertz}. Three orders of magnitude between switching and crossover
+is what makes the averaged model of the next section legitimate.
+
+\section{The averaged plant}
+\label{sec:plant}
+
+The model is derived from charge conservation at the input node and Faraday's
+law across the inductor, with the switching waveform replaced by its average
+over a period.
+
+The high-side device conducts for a fraction $d$ of each period, so the mean
+current drawn from the input capacitor is $d \, i_L$, and the mean voltage at
+the switching node is $d \, V_{pv}$. This gives
+\begin{align}
+C_{\mathrm{in}} \frac{\mathrm{d}V_{pv}}{\mathrm{d}t}
+  &= i_{pv}(V_{pv}) - d \, i_L \label{eq:node} \\
+L \frac{\mathrm{d}i_L}{\mathrm{d}t}
+  &= d \, V_{pv} - V_{\mathrm{bus}} - R_L \, i_L \label{eq:inductor}
+\end{align}
+Two coupled first-order equations with one input. Two sources of
+non-linearity appear: the array characteristic $i_{pv}(V_{pv})$, and the
+products $d \, i_L$ and $d \, V_{pv}$ in which the input multiplies a state.
+
+\subsection{Composition of the series resistance}
+\label{sec:rl}
+
+$R_L$ in Equation~\eqref{eq:inductor} is the series resistance of the entire
+path the inductor current takes, not the inductor alone.
+
+\begin{table}[htbp]
+\centering
+\caption{Contributions to the loop series resistance.}
+\label{tab:rl}
+\begin{tabular}{@{}l r@{}}
+\toprule
+Contribution & Value \\
+\midrule
+Inductor DC resistance at \SI{80}{\celsius} & \SI{14.6}{\milli\ohm} \\
+Output shunt & \SI{2.0}{\milli\ohm} \\
+Device on-resistance, duty-weighted, hot & \SI{4.5}{\milli\ohm} \\
+Copper and vias & \SI{2.0}{\milli\ohm} \\
+\midrule
+Total & \SI{23.1}{\milli\ohm} (band 21.6 to 26.0) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The distinction has a numerical consequence. An earlier version of this
+analysis used the
+inductor DC resistance of \SI{11.8}{\milli\ohm} alone, which underestimated
+the damping by a factor of two. As Section~\ref{sec:poles} shows, $R_L$ is
+the only damping mechanism that survives near short circuit, so an error in
+it moves the resonant peak directly.
+
+\subsection{Linearised state-space form}
+\label{sec:state-space}
+
+Linearising Equations~\eqref{eq:node} and~\eqref{eq:inductor} about an
+operating point $(V_0, i_{L0}, d_0)$, with $g = -\partial i_{pv} /
+\partial V_{pv}$ the local conductance of the array characteristic and
+$x = [\tilde{V}, \tilde{\imath}]^{\mathsf{T}}$, $u = \tilde{d}$:
+\begin{equation}
+A = \begin{bmatrix}
+  -g/C_{\mathrm{in}} & -d_0/C_{\mathrm{in}} \\
+  d_0/L & -R_L/L
+\end{bmatrix}
+\qquad
+B = \begin{bmatrix} -i_{L0}/C_{\mathrm{in}} \\ V_0/L \end{bmatrix}
+\qquad
+C = \begin{bmatrix} 1 & 0 \end{bmatrix}
+\label{eq:ss}
+\end{equation}
+
+Each element carries a physical reading. The term $-g/C_{\mathrm{in}}$ is the
+array damping its own node: a stiffer array resists displacement of its
+voltage. The term $-i_{L0}/C_{\mathrm{in}}$ in $B$ is the one that matters
+most for the control design, because it is negative: increasing the duty
+cycle draws more current and therefore \emph{lowers} the array voltage. The
+plant has negative DC gain, which is counter-intuitive but physical, and
+requires the feedback sign to be inverted.
+
+\subsection{Poles across the envelope}
+\label{sec:poles}
+
+The characteristic polynomial of Equation~\eqref{eq:ss} is
+\begin{equation}
+s^2 + \left( \frac{g}{C_{\mathrm{in}}} + \frac{R_L}{L} \right) s
+  + \frac{g R_L + d_0^2}{L \, C_{\mathrm{in}}} = 0
+\end{equation}
+and since $g R_L \ll d_0^2$,
+\begin{equation}
+f_n \approx \frac{d_0}{2\pi \sqrt{L \, C_{\mathrm{in}}}}
+\label{eq:fn}
+\end{equation}
+
+The resonance therefore depends on the duty cycle, and this is the origin of
+most of the difficulty in the control design.
+
+\begin{table}[htbp]
+\centering
+\caption{Resonant frequency and damping across the operating envelope, with
+$R_L = \SI{23.1}{\milli\ohm}$.}
+\label{tab:envelope}
+\begin{tabular}{@{}l c c c p{4.0cm}@{}}
+\toprule
+Operating point & $d_0$ & $f_n$ & $\zeta$ & What damps \\
+\midrule
+Near open circuit, \SI{58}{\volt} & 0.41 & \SI{848}{\hertz} & 0.73 & the array: it is stiff and damps by itself \\
+Maximum power point, \SI{48}{\volt} & 0.50 & \SI{1026}{\hertz} & 0.10 & both mechanisms \\
+Low voltage, \SI{36.5}{\volt} & 0.66 & \SI{1349}{\hertz} & 0.06 & mostly $R_L$ \\
+Near short circuit, \SI{26}{\volt} & 0.93 & \SI{1901}{\hertz} & 0.023 & $R_L$ alone \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The resonance moves by a factor of 2.2 across the envelope, so any fixed
+filter can be centred at only one point. The damping moves by a factor of
+thirty, and the reason is physical: near open circuit the array behaves as a
+stiff voltage source and resists displacement, damping the resonance by
+itself; near short circuit it behaves as a current source, leaves the voltage
+free, and $g \to 0$, so $R_L$ is the only damping that remains. The plant
+changes character along the characteristic, and that is the central problem
+of the control design.
+
+\subsection{Transfer function and DC gain}
+\label{sec:transfer}
+
+From $P(s) = C (sI - A)^{-1} B$,
+\begin{equation}
+P(s) = \frac{-\left[ d_0 V_0 + i_{L0} (Ls + R_L) \right]}
+            {L \, C_{\mathrm{in}} s^2 + (C_{\mathrm{in}} R_L + gL) s
+             + (g R_L + d_0^2)}
+\label{eq:plant-tf}
+\end{equation}
+whose DC gain
+\begin{equation}
+|P(0)| = \frac{d_0 V_0 + i_{L0} R_L}{g R_L + d_0^2}
+\end{equation}
+has a denominator dominated by $d_0^2 = (V_{\mathrm{bus}}/V_0)^2$. The DC
+gain therefore varies as $1/d_0^2$, by a factor of four across the envelope,
+and with a fixed compensator gain the crossover varies in the same
+proportion. The consequence is quantified in Section~\ref{sec:margins}.
+
+\section{Selection of the design method}
+\label{sec:why-classical}
+
+Both states are measured, so linear quadratic regulation is the obvious
+candidate and its rejection requires justification. Five reasons apply, and
+the fourth is decisive.
+
+First, LQR has no integral action and leaves a non-zero steady-state error,
+which is unacceptable for a voltage regulator. The correction, augmenting the
+state with the integral of the error, adds a state without addressing what
+follows.
+
+Second, the weighting matrices carry no physical meaning. A design defended
+as ``the crossover is at \SI{100}{\hertz} because the tracking algorithm runs
+at \SI{100}{\hertz} and the loop must settle first'' is stronger than one
+defended as ``these weights worked''.
+
+Third, the plant changes across the envelope. A regulator designed at the
+maximum power point carries no guarantee near short circuit, where the DC
+gain changes by a factor of 3.4 and the resonance moves by
+\SI{875}{\hertz}. Gain scheduling would be required, which is the complexity
+the fixed-gain decision avoids.
+
+Fourth, and decisively, the problem is not regulation but arbitration. LQR
+yields one linear law. This problem has two competing objectives and the
+arbitration between them is intrinsically non-linear: whichever loop demands
+less duty wins. No gain matrix expresses that. The result would be LQR plus a
+layer of logic above it, and the layer above is what determines the
+behaviour.
+
+Fifth, the robustness guarantees of state-feedback LQR do not survive the
+introduction of an observer or of transport delay, and this system has
+\SI{100}{\micro\second} of delay and infers $i_L$ from a filtered measurement
+of the output current.
+
+Pole placement inherits the third and fourth objections and adds a fourth of
+its own: it requires choosing where to place the poles, and no natural
+criterion exists here. Classical design yields gain and phase margins, which
+are directly measurable on the bench with a frequency response analyser.
+
+The argument has a limit. With more coupled states, or with a specification
+demanding explicit optimisation of a trade-off, LQR would be the correct
+choice. For two states, one dominant objective and one constraint, classical
+design is adequate and easier to defend.
+
+\section{The compensator}
+\label{sec:compensator}
+
+The compensator is a pure integrator with a fixed notch, at fixed gain.
+
+\subsection{Integrator and crossover}
+\label{sec:integrator}
+
+The integrator gain is anchored at the crossover, $K_I = \omega_c / |P(0)|$,
+giving $K_I = 6.544$ for a \SI{100}{\hertz} crossover at the maximum power
+point. The crossover is chosen against the tracking algorithm rather than
+against the plant: the algorithm perturbs the reference at
+\SI{100}{\hertz}, and if the voltage loop has not settled when it measures,
+it measures a power that has not stabilised and decides wrongly.
+
+\subsection{Notch design and its discretisation}
+\label{sec:notch}
+
+The notch is
+\begin{equation}
+N(s) = \frac{s^2 + 2 \zeta_z \omega_n s + \omega_n^2}
+            {s^2 + 2 \zeta_p \omega_n s + \omega_n^2}
+\qquad f_0 = \SI{1040}{\hertz},\ \zeta_z = 0.010,\ \zeta_p = 0.20
+\label{eq:notch}
+\end{equation}
+centred on the resonance at the maximum power point. Since the resonance
+moves from 848 to \SI{1901}{\hertz}, the notch is effective only near that
+point; at the extremes stability comes from the integrator rolloff instead.
+
+Discretising by the bilinear transform without frequency pre-warping places
+the null in the wrong place, and the consequence here is material. At a
+\SI{10}{\kilo\hertz} sampling rate the bilinear warping is approximately
+\SI{4}{\percent}, which would put the null near \SI{1080}{\hertz} instead of
+1040. In a wide notch this would not matter. This notch is not wide: with
+$\zeta_z = 0.010$ its width is of order $2 \zeta_z f_0 \approx
+\SI{21}{\hertz}$, so a \SI{40}{\hertz} displacement misses the target
+entirely, leaving a second-order section consuming cycles every control
+period and attenuating nothing, with no visible symptom.
+
+Pre-warping
+\begin{equation}
+\omega_0' = \frac{2}{T_s} \tan\!\left( \pi f_0 T_s \right)
+\label{eq:prewarp}
+\end{equation}
+places it correctly. A firmware test sweeps the discrete filter from 900 to
+\SI{1200}{\hertz} and confirms the null at \SI{1040}{\hertz} with
+\SI{26}{\decibel} of attenuation; without pre-warping the attenuation at
+\SI{1080}{\hertz} would be \SI{13.75}{\decibel}, half as much and in the
+wrong place.
+
+\subsection{Composition of the loop transfer function}
+\label{sec:loop}
+
+\begin{equation}
+L(s) = -C(s) \, P(s) \, N(s) \, H(s) \, e^{-s T_d}
+\label{eq:loop}
+\end{equation}
+comprising the integrator, whose sign inverts because $P(0) < 0$, the plant,
+the notch, the sensor pole at \SI{1672}{\hertz} arising from the divider of
+Section~\ref{sec:front-end}, and \SI{100}{\micro\second} of transport delay
+for one control cycle.
+
+The sensor pole was absent from the model for months. It costs one to four
+degrees of phase margin and is therefore harmless, but the model was
+incomplete without it, and an incomplete model is not made acceptable by the
+smallness of what it omits.
+
+\section{Arbitration between the loops}
+\label{sec:selector}
+
+Each loop maintains its own integrator and produces a candidate duty cycle.
+The applied duty is
+\begin{equation}
+d = \min(d_{CV}, d_{CC})
+\label{eq:selector}
+\end{equation}
+Whichever loop demands less duty wins, because more duty draws more current:
+if the current loop asks for less than the voltage loop, it is limiting, and
+the limit takes precedence.
+
+A discrete implementation, branching on whether the current exceeds the
+limit, would chatter near the threshold as sensor noise moved the system
+between modes each cycle. The minimum is continuous: at the transition the
+two candidates are equal, so the output is the same whichever branch is
+taken, and the transition is smooth by construction.
+
+Continuity alone does not settle the question. An earlier version of this
+argument held that, having no discrete decision, the minimum
+\emph{eliminated} chattering. Simulation showed that to be false. The absence
+of a branch does not guarantee the absence of chattering; what determines it
+is the treatment of the inactive loop's integrator.
+
+\section{Anti-windup}
+\label{sec:antiwindup}
+
+The intuitive treatment is bumpless transfer: reconstruct the inactive
+integrator so that its candidate equals the applied duty, making the
+transition perfectly smooth. Traced cycle by cycle in simulation, it fails.
+The current loop wins, the voltage integrator is reconstructed to match, the
+two candidates then tie, the voltage loop wins by rounding, the current loop
+wins again, and the voltage integrator is reconstructed once more. The loops
+alternate every cycle and the voltage integrator never accumulates, so cold
+start stalls and the system never reaches the maximum power point. It is
+chattering at the control rate, produced by the very mechanism intended to
+prevent discontinuity.
+
+The treatment that works is capping,
+\begin{equation}
+I_{\mathrm{inactive}} \leftarrow \min\!\left(
+  I_{\mathrm{inactive}},\ d_{\mathrm{applied}} + \varepsilon \right)
+\label{eq:capping}
+\end{equation}
+which limits the inactive integrator rather than reconstructing it. It stays
+ready to take over, never undercuts the active loop, and does not stall,
+because it may continue to accumulate below the ceiling. The margin
+$\varepsilon$ was swept from 0.0 to 0.5 with identical results: what resolves
+the failure is that the treatment is a ceiling and not a reconstruction.
+
+\subsection{Dimensioning of the current-loop gain}
+\label{sec:kicc}
+
+The gain of the current loop is the critical parameter for cold start. Below
+a threshold, the start stalls regardless of the anti-windup policy: the
+current candidate is driven down, does not recover, and immobilises the duty.
+
+An intermediate diagnosis attributed this to the back-calculation. A test
+matrix showed the back-calculation to work correctly provided the gain is
+dimensioned, and the parameter is the gain. It is therefore dimensioned
+explicitly rather than chosen by conservative instinct, which is precisely
+what produces the failure. Anchoring at a \SI{500}{\hertz} current-loop
+crossover and neglecting $C_{\mathrm{in}}$, which is valid well above the
+input-node resonance,
+\begin{equation}
+\frac{i_L(s)}{d(s)} \approx \frac{V_{pv}}{sL + R_L},
+\qquad
+K_{I,CC} = \frac{\omega_c}{|P_i(\omega_c)|}
+         = \frac{3142}{325} = 9.664
+\label{eq:kicc}
+\end{equation}
+a decade above the stall threshold.
+
+The cold-start stimulus of Chapter~\ref{ch:testbench} was designed to
+validate this parameter. It did
+not contradict it: the value required no adjustment and the tracker settles
+at the efficiency tabulated in Section~\ref{sec:tracking-eff}. It did, however, find that cold start
+stalled for two reasons unrelated to the current-loop gain, namely a tracker
+seed above the open-circuit voltage across most of the envelope and an
+inversion rule that also inverted when the measured power was zero on both
+sides. A test designed to validate one parameter found defects unconnected
+with it, which is a reason to run such tests even when confident in the
+parameter.
+
+\section{Stability across the envelope}
+\label{sec:margins}
+
+Margins were evaluated at four operating points with $R_L =
+\SI{23.1}{\milli\ohm}$, the notch, the sensor pole and the transport delay
+all included.
+
+\begin{table}[htbp]
+\centering
+\caption{Loop margins across the operating envelope.}
+\label{tab:margins}
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+Operating point & Crossover & Phase margin & $f_n$ & $|L|$ at $f_n$ \\
+\midrule
+Maximum power point & \SI{100.7}{\hertz} & \ang{80.4} & \SI{1026}{\hertz} & \SI{-29.9}{\decibel} \\
+Near open circuit & \SI{129.2}{\hertz} & \ang{66.8} & \SI{848}{\hertz} & \SI{-22.9}{\decibel} \\
+Low voltage & \SI{57.9}{\hertz} & \ang{84.6} & \SI{1349}{\hertz} & \SI{-11.2}{\decibel} \\
+Near short circuit & \SI{29.3}{\hertz} & \ang{87.4} & \SI{1901}{\hertz} & \SI{-13.1}{\decibel} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The result that settles the stability question is that the loop gain
+decreases monotonically above crossover and does not return to
+\SI{0}{\decibel} anywhere in the envelope. At the resonance it lies between
+$-11$ and \SI{-30}{\decibel}. Under the most pessimistic case considered,
+with no notch and $R_L$ taken at \SI{18}{\milli\ohm}, below the lower edge
+of the band of Table~\ref{tab:rl}, the minimum is
+\SI{-7.7}{\decibel}, so no gain-margin problem exists at any operating point.
+
+The crossover varies by a factor of 4.4, from 29.3 to
+\SI{129.2}{\hertz}, which follows directly from the DC gain varying as
+$1/d_0^2$. With fixed gain this is unavoidable. It is stated because an
+earlier tabulation showed a nearly constant crossover, which that table could
+only have obtained by assuming gain scheduling implicitly.

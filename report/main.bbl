@@ -1,0 +1,63 @@
+\begin{thebibliography}{10}
+
+\bibitem{oettershagen2017}
+P.~Oettershagen, A.~Melzer, T.~Mantel, K.~Rudin, T.~Stastny, B.~Wawrzacz,
+  T.~Hinzmann, S.~Leutenegger, K.~Alexis, and R.~Siegwart, ``Design of small
+  hand-launched solar-powered {UAVs}: From concept study to a multi-day world
+  endurance record flight,'' {\em Journal of Field Robotics}, vol.~34, no.~7,
+  pp.~1352--1377, 2017.
+
+\bibitem{oettershagen2017b}
+P.~Oettershagen, ``High-fidelity solar power income modeling for solar-electric
+  {UAVs}: Development and flight test based verification,'' tech. rep., ETH
+  Zurich, 2017.
+\newblock arXiv:1703.07385.
+
+\bibitem{noth2008}
+A.~Noth, {\em Design of solar powered airplanes for continuous flight}.
+\newblock PhD thesis, ETH Zurich, 2008.
+
+\bibitem{hohm2003}
+D.~P. Hohm and M.~E. Ropp, ``Comparative study of maximum power point tracking
+  algorithms,'' {\em Progress in Photovoltaics: Research and Applications},
+  vol.~11, no.~1, pp.~47--62, 2003.
+
+\bibitem{martinezlopez2022}
+J.~Martinez-Lopez {\em et~al.} {\em Energies}, vol.~15, no.~20, p.~7562, 2022.
+\newblock cited from secondary record; details pending confirmation.
+
+\bibitem{ishaque2013}
+K.~Ishaque and Z.~Salam, ``A review of maximum power point tracking techniques
+  of {PV} system for uniform insolation and partial shading condition,'' {\em
+  Renewable and Sustainable Energy Reviews}, vol.~19, pp.~475--488, 2013.
+
+\bibitem{saloio2023}
+R.~Saloio {\em et~al.}, ``Design and development of a solar-powered {UAV},''
+  {\em Vehicles}, vol.~5, no.~4, pp.~1863--1877, 2023.
+
+\bibitem{athayde2024a}
+A.~Athayde, A.~Moutinho, and J.~R. Azinheira, ``Experimental nonlinear and
+  incremental control stabilization of a tail-sitter {UAV} with
+  hardware-in-the-loop validation,'' {\em Robotics}, vol.~13, no.~3, p.~51,
+  2024.
+
+\bibitem{athayde2024b}
+A.~Athayde, A.~Moutinho, and J.~R. Azinheira {\em Actuators}, vol.~13, no.~6,
+  p.~225, 2024.
+\newblock cited from secondary record; details pending confirmation.
+
+\bibitem{parada2016}
+T.~Parada, ``Conceptual design of a solar-powered {UAV},'' Master's thesis,
+  Instituto Superior T\'ecnico, Lisbon, 2016.
+
+\bibitem{novoa2021}
+N.~Rodr\'iguez, ``Maximum power point tracking for a solar boat,'' Master's
+  thesis, Instituto Superior T\'ecnico, Lisbon, 2021.
+\newblock cited from secondary record; details pending confirmation.
+
+\bibitem{branco2024}
+Branco, ``Photovoltaic cell cooling by microchannels,'' Master's thesis,
+  Instituto Superior T\'ecnico, Lisbon, 2024.
+\newblock cited from secondary record; details pending confirmation.
+
+\end{thebibliography}

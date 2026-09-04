@@ -1,0 +1,266 @@
+% =====================================================================
+% Chapter 8 - Bench characterisation
+%
+% THIS CHAPTER CONTAINS NO RESULTS. It is the measurement protocol,
+% written before the bench session so that the session is spent
+% executing rather than designing. Every results table is present with
+% its predicted column filled and its measured column empty.
+%
+% Do not submit with the tables empty. Either fill them or move the
+% chapter to further work.
+% =====================================================================
+\chapter{Bench characterisation}
+\label{ch:bench}
+
+\begin{quote}
+\itshape
+This chapter states the measurement protocol and the predictions against
+which the measurements will be compared. The measured columns are empty at
+the time of writing; the converter has been fabricated and the
+characterisation is pending.
+\end{quote}
+
+\section{Objectives of the characterisation}
+\label{sec:bench-purpose}
+
+Chapter~\ref{ch:energy-model} carries two factors that are declared rather
+than measured: the conversion efficiency of Section~\ref{sec:conv-track}, at
+0.97, and the mismatch allowance of Section~\ref{sec:mismatch}. The second
+cannot be established before the wing is built. The first is the subject of
+this chapter, together with the validation of the plant model of
+Section~\ref{sec:plant}, whose series resistance was derived and not
+measured.
+
+The scale of what is at stake should be stated first, because it determines
+how much apparatus is justified. From Table~\ref{tab:factors}, conversion
+efficiency carries an amplitude of \SI{114}{\watt\hour} against
+\SI{239}{\watt\hour} for the largest uncertainty and \SI{1886}{\watt\hour}
+for the mission window. No measurement in this chapter can invert the
+feasibility verdict. What they do is close premises and demonstrate that the
+column can characterise the hardware it designed.
+
+\section{Ratio measurement and its uncertainty}
+\label{sec:ratio}
+
+Efficiency is
+\begin{equation}
+\eta = \frac{V_{\mathrm{out}} I_{\mathrm{out}}}{V_{\mathrm{in}} I_{\mathrm{in}}}
+\label{eq:efficiency}
+\end{equation}
+which is simple to write and difficult to measure well. The expected
+efficiency is 96 to \SI{97}{\percent}, so the loss to be measured is 3 to
+\SI{4}{\percent}. Four measured quantities each carry their own error, and
+they do not cancel: if the input voltage reads \SI{1}{\percent} high and the
+output voltage \SI{1}{\percent} low, the error in the efficiency is
+\SI{2}{\percent} in one direction. A result of $96 \pm \SI{3}{\percent}$
+places the true loss between 1 and \SI{7}{\percent}, which is not a
+measurement.
+
+The technique that resolves this is to measure both voltages with the same
+instrument on the same range, exchanging only the leads, and likewise both
+shunt voltages. A gain error in the instrument then appears in numerator and
+denominator alike and cancels in the ratio. What survives is the relative
+tolerance of the two shunts and the stability of the operating point while
+the leads are exchanged, both of which are small. The uncertainty falls from
+approximately \SI{\pm 2}{\percent} to \SI{\pm 0.3}{\percent}.
+
+It is the method rather than the instrument that produces the precision, and
+this is why the board carries four solder-mask windows at the input and
+output terminals. Probing at the terminal screw instead would include the
+contact and cable drop; at \SI{14}{\ampere}, a few milliohms of contact
+resistance are tens of millivolts, and those enter the ratio directly.
+
+\subsection{Calibration}
+\label{sec:calibration}
+
+Calibration proceeds in two layers. The bench instruments are first verified
+by passing a known current through the shunts and recording each
+instrument's deviation. The board sensors are then calibrated against the
+bench, and the coefficients written into firmware.
+
+The agreement between the two layers is itself a result. If the board sensors
+and the bench instruments agree to \SI{0.5}{\percent}, that validates the
+entire measurement chain, including the shunt dimensioning of
+Section~\ref{sec:shunts} and the amplifier gains.
+
+Calibration is obligatory, and the reason is asymmetric. The reference voltage error, arising from a switched module with
+2 to \SI{3}{\percent} tolerance, cancels in the efficiency ratio because all
+four channels scale with it. It does not cancel in absolute power, which is
+what feeds the mission model, nor in the trip threshold. What cancels in no
+ratio is the tolerance of the shunts and dividers, leaving 2 to
+\SI{3}{\percent} of uncertainty in a quantity whose loss is 3 to
+\SI{4}{\percent}.
+
+Calibration is to be performed with the board hot rather than cold. The
+output shunt dissipates \SI{0.39}{\watt} in a 2512 package, giving a rise of
+30 to \SI{40}{\kelvin}, and the temperature coefficient of the resistance
+enters the current measurement directly.
+
+\section{Efficiency sweep}
+\label{sec:efficiency-sweep}
+
+Measurement is at fixed points rather than continuously, which is why a
+resistive load bank without programmability is sufficient.
+
+\begin{table}[htbp]
+\centering
+\caption{Efficiency sweep grid. Twenty-four points, each measured by the
+ratio method of Section~\ref{sec:ratio}.}
+\label{tab:eff-grid}
+\begin{tabular}{@{}l l@{}}
+\toprule
+Axis & Points \\
+\midrule
+Output current & 1, 2, 4, 6, 8, 10, 12, \SI{14}{\ampere} \\
+Input voltage & 40, 48, \SI{58}{\volt} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The result is a surface $\eta(P_{\mathrm{out}}, V_{\mathrm{in}})$, and the
+value substituted into Equation~\eqref{eq:loss-chain} is the point
+corresponding to the mission operating point rather than the peak of the
+surface. The distinction matters: quoting a peak efficiency is the practice
+that Section~\ref{sec:position} identifies as unreliable in this application,
+where the AtlantikSolar converters fell to \SI{70}{\percent} at low power
+while carrying a creditable peak figure.
+
+\section{Validation of the plant model}
+\label{sec:plant-validation}
+
+This is the measurement of greatest scientific value in the chapter, and it
+is available because two components are deliberately unpopulated.
+
+The input damping branch is fitted but not populated. Measuring the input
+resonance in both configurations gives two points against which the transfer
+function of Equation~\eqref{eq:plant-tf} can be validated, including the
+series resistance of Table~\ref{tab:rl}, which was derived from four
+contributions and never measured.
+
+\begin{table}[htbp]
+\centering
+\caption{Predicted resonant peak with and without the damping branch. The
+measured columns are to be filled from the bench.}
+\label{tab:damper}
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+& \multicolumn{2}{c}{Predicted} & \multicolumn{2}{c}{Measured} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+Operating point & Undamped & Damped & Undamped & Damped \\
+\midrule
+Maximum power point & \SI{13.2}{\decibel} & \SI{4.6}{\decibel} & & \\
+Low voltage & \SI{20.3}{\decibel} & \SI{4.7}{\decibel} & & \\
+Near short circuit & \SI{27.2}{\decibel} & \SI{4.4}{\decibel} & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The order of operations governs what the measurement yields. Measuring
+undamped
+first, then populating the branch and measuring again, yields a comparison.
+Arriving at the bench with the damper already fitted yields one number and no
+means of distinguishing what it changed.
+
+In the absence of a frequency response analyser the same information is
+obtained from the step response, by exciting the input node and extracting
+the oscillation frequency and the logarithmic decrement of the decay. This is
+less elegant than a Bode plot and sufficient to validate the model at two
+points.
+
+\section{Closed-loop behaviour}
+\label{sec:closed-loop-bench}
+
+The closed-loop tests compare the hardware against the predictions of
+Chapter~\ref{ch:testbench}, which were obtained against a model. Agreement
+would establish that the model represents the hardware; disagreement would
+bound the extent to which the tracking efficiency figures of
+Table~\ref{tab:tracking} transfer to the assembled system, which is
+limitation L7 of Section~\ref{sec:limitations}.
+
+\begin{table}[htbp]
+\centering
+\caption{Closed-loop checks against the testbench predictions.}
+\label{tab:closed-loop}
+\begin{tabular}{@{}l l l@{}}
+\toprule
+Check & Prediction & Measured \\
+\midrule
+Settling from open circuit & \SI{5.8}{\milli\second} & \\
+Handoff from voltage to current limit & no chattering & \\
+Hardware trip & \textless\,\SI{1}{\micro\second} at \SI{22}{\ampere} & \\
+Current regulation & \SI{14.00}{\ampere}, no windup overshoot & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Tracking cannot be exercised against a bench supply, which is a voltage
+source with no maximum power point, for the reason set out in
+Section~\ref{sec:validation}. A supply in series with a resistance provides a
+characteristic with a power maximum, which is not a photovoltaic
+characteristic but is sufficient to confirm that the algorithm converges.
+
+\section{Thermal envelope}
+\label{sec:thermal}
+
+The predicted dissipation totals approximately \SI{5}{\watt}, itemised in
+Table~\ref{tab:thermal}. The itemisation is a lower bound: it covers
+conduction in the inductor and the devices, switching in the high-side
+device, and the auxiliary supply, and omits inductor core loss and capacitor
+equivalent-series-resistance loss. At the nominal \SI{14}{\ampere} into a
+\SI{24}{\volt} bus, \SI{5.0}{\watt} corresponds to \SI{98.5}{\percent}
+efficiency, against the 96 to \SI{97}{\percent} of
+Section~\ref{sec:ratio}. The two are reconciled by what the itemisation
+leaves out, and which of them the hardware meets is one of the questions the
+sweep of Section~\ref{sec:efficiency-sweep} exists to answer. The
+\num{0.97} carried in Equation~\eqref{eq:loss-chain} is retained as the
+conservative value until that measurement exists.
+
+\begin{table}[htbp]
+\centering
+\caption{Predicted dissipation by source at nominal power,
+\SI{14}{\ampere} into a \SI{24}{\volt} bus. Conduction only for the inductor
+and the low-side device; core loss and capacitor equivalent-series-resistance
+loss are not itemised, so the total is a lower bound.}
+\label{tab:thermal}
+\begin{tabular}{@{}l r@{}}
+\toprule
+Source & Dissipation \\
+\midrule
+Inductor & \SI{2.3}{\watt} \\
+High-side device, conduction and switching & \SI{0.8}{\watt} \\
+Low-side device, conduction & \SI{0.4}{\watt} \\
+Output shunt & \SI{0.39}{\watt} \\
+Input shunt & \SI{0.21}{\watt} \\
+Copper runs & \SI{0.4}{\watt} \\
+Auxiliary supply & \SI{0.5}{\watt} \\
+\midrule
+Total, itemised & \SI{5.0}{\watt} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The inductor leads, which is why the temperature sensor is placed against it.
+The measurement runs at full power until temperatures stabilise, after which
+the thermal resistance follows as $R_{\theta} = \Delta T / P$.
+
+The calculation already rests on catalogue thermal resistances, measured on a
+reference board with a specified copper area and no forced convection, and
+this board is not that board. The measurement is therefore not expected to
+discover a problem: Section~\ref{sec:sensitivity} establishes that the
+thermal envelope carries no weight in the mission model. It closes a premise,
+and the comparison between the board sensor and an external thermocouple
+validates the sensor itself.
+
+\section{Limitations of the characterisation}
+\label{sec:bench-limits}
+
+The mismatch allowance of Section~\ref{sec:mismatch} cannot be measured until
+the wing is built, and remains the least justified factor in
+Equation~\eqref{eq:loss-chain}.
+
+Tracking efficiency against a true photovoltaic characteristic requires an
+array simulator. Where one is unavailable, the fallback is an outdoor
+measurement against a sub-string with a shorted cell as an irradiance
+reference, from which conversion efficiency does not extrapolate because the
+power is reduced, but tracking efficiency does, being a ratio against the
+true maximum measured in the same run.
