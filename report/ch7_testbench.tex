@@ -1,0 +1,251 @@
+\chapter{Closed-loop testbench}
+\label{ch:testbench}
+
+\section{Classification of the testbench}
+\label{sec:classification}
+
+By the taxonomy of Section~\ref{sec:validation} this arrangement is
+software-in-the-loop with production firmware. The firmware is the production
+code, compiled without alteration to its logic, but it executes on a host
+machine as an ordinary process; the plant is a model in Python, and the two
+communicate over standard input and output.
+
+The distinction from processor-in-the-loop is stated because it separates
+what each measurement proves. This testbench proves that the logic is
+correct. A separate measurement on the target processor, reported in
+Section~\ref{sec:timing}, proves that it fits in the available time. Naming
+both by one term would lose that separation.
+
+The comparison with the local precedent must be made with the same care. In
+this research group, Athayde et al.\ implemented estimators and controllers
+on a microcontroller and validated them in a hardware-in-the-loop
+scenario~\cite{athayde2024a}, then in flight~\cite{athayde2024b}. That work
+sits one level above this one on the taxonomy, and the difference is stated
+here so that the comparison is not read as an equivalence. The trade is
+explicit: one
+level lower in the taxonomy, in exchange for a non-linear closed-loop plant
+model that a programmed supply does not reproduce, and against which the true
+instantaneous maximum is known analytically and not inferred.
+
+\section{Architecture}
+\label{sec:hitl-arch}
+
+The plant model holds three states and is integrated on the host. The
+firmware runs as a separate process. At each frame the plant sends its
+measurements, the firmware executes one control step and returns a duty
+cycle, and the plant integrates forward.
+
+The central architectural decision is that the exchange is lock-stepped. The
+firmware does not run in real time and is not required to: each frame
+completes only when both sides have completed it. This makes runs exactly
+reproducible, which is the property that permits two algorithms, or one
+algorithm under two conditions, to be compared at all, and it is the property
+that outdoor measurement cannot provide.
+
+The plant models sensor blindness deliberately. A model in which the firmware
+sees quantities the hardware cannot measure would validate a controller that
+cannot exist.
+
+\section{Tracking efficiency}
+\label{sec:tracking-eff}
+
+Tracking efficiency is the ratio of power actually captured to the maximum
+power available at the same instant. It enters the energy budget of
+Chapter~\ref{ch:energy-model} multiplicatively, is stated by no datasheet,
+and is a property of the algorithm and the system together, and not of any
+component.
+
+It cannot be measured outdoors, for the reason given in
+Section~\ref{sec:validation}, and it cannot be measured against a programmed
+supply, which has no current-voltage characteristic and therefore no maximum
+against which to form the ratio. Against this plant the maximum is known
+analytically at every step.
+
+\begin{table}[htbp]
+\centering
+\caption{Measured tracking efficiency by condition. The labels are those
+of the stimulus matrix; case (c) is the partial-shading case, reported in
+Section~\ref{sec:shading} against capture rather than efficiency, and case
+(d2) is the contaminated run of Section~\ref{sec:contamination}.}
+\label{tab:tracking}
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+Condition & Settled & Under stimulus & Worst instant \\
+\midrule
+(a) manoeuvre at \SI{30}{\degree\per\second} & \SI{99.96}{\percent} & \SI{99.76}{\percent} & \SI{98.53}{\percent} \\
+(b) cloud edge, \SI{5}{\percent} per \SI{10}{\milli\second} & \SI{99.96}{\percent} & \SI{96.24}{\percent} & \SI{70.23}{\percent} \\
+(d) manoeuvre at \SI{100}{\watt\per\meter\squared} & \SI{99.80}{\percent} & \SI{99.81}{\percent} & \SI{98.79}{\percent} \\
+(d3) cloud edge at \SI{100}{\watt\per\meter\squared} & \SI{99.80}{\percent} & \SI{98.24}{\percent} & \SI{90.34}{\percent} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Correction of the low-irradiance measurement}
+\label{sec:contamination}
+
+The low-irradiance cloud-edge case exists in two versions and the difference
+inverts the conclusion drawn from it.
+
+The first version floors the irradiance at
+\SI{15}{\watt\per\meter\squared} and returns \SI{93.93}{\percent}. Compared
+against the \SI{96.24}{\percent} of case (b), this appeared to show that low
+irradiance costs 2.31 percentage points, attributable to the voltage loop
+being slower there.
+
+That reading is an artefact. At a \SI{15}{\watt\per\meter\squared} floor the
+run enters a sensor-resolution plateau: the power difference between two
+tracking steps falls below what the tracker can measure, which is the
+limitation of Section~\ref{sec:plateau} and not slowness of the loop. The
+second version floors the irradiance at
+\SI{50}{\watt\per\meter\squared}, removing the artefact, and returns
+\SI{98.24}{\percent}.
+
+The corrected comparison inverts the narrative. Against the
+\SI{96.24}{\percent} of case (b) at full sun, low irradiance does not cost
+more; it costs less, by 2.00 percentage points. The mechanism is that the
+same fractional irradiance rate corresponds to a smaller absolute power slew
+at low irradiance, so the tracker falls behind by less.
+
+The episode is recorded because its lesson is methodological. A surprising
+result must be traced to its measurement setup before it is propagated, and
+this one had already reached two guides and a draft of this report before the
+floor was examined.
+
+\subsection{Comparison against the literature}
+\label{sec:lit-comparison}
+
+\begin{table}[htbp]
+\centering
+\caption{Measured losses against the published range of
+Table~\ref{tab:po-losses}.}
+\label{tab:lit-compare}
+\begin{tabular}{@{}l c l@{}}
+\toprule
+Condition & Tracking loss & Source \\
+\midrule
+Ideal logic, uniform irradiance & \SI{0.1}{\percent} & \cite{martinezlopez2022} \\
+This work, settled, uniform & \SI{0.04}{\percent} & measured \\
+EN 50530 dynamic, real converter & \SI{1.7}{\percent} & \cite{ishaque2013} \\
+This work, manoeuvre at \SI{30}{\degree\per\second} & \SI{0.24}{\percent} & measured \\
+Field, broken cloud & \SI{3.5}{\percent} & \cite{hohm2003} \\
+This work, cloud edge at full sun & \SI{3.76}{\percent} & measured \\
+This work, cloud edge at low irradiance & \SI{1.76}{\percent} & measured \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every measured value falls inside the published range, which was the
+condition on which the premise of Section~\ref{sec:window-sweep} was
+assessed. The agreement with the field measurement of Hohm and Ropp is
+close and was not sought: a field measurement under broken cloud in 2003
+gives \SI{3.5}{\percent} and a closed-loop simulation with production
+firmware in 2026 gives \SI{3.76}{\percent}, by entirely independent routes.
+
+\section{Partial shading and bypass topology}
+\label{sec:shading}
+
+Assumption A1 of Chapter~\ref{ch:energy-model} excludes partial shading from
+the energy budget. Its effect on the tracker is quantified here, and the
+result is that the effect depends less on the tracking algorithm than on how
+the string is wired.
+
+The reference platform has three spanwise panels with dihedral on the outer
+two, so a roll places the three panels at three discrete illumination levels.
+Two bypass groupings were compared: the committed grouping of two groups of
+42 cells, which splits the string down the aircraft centreline so that each
+group spans one outer panel plus half the centre panel, and an alternative of
+three groups of 28 aligned with the panels.
+
+\begin{table}[htbp]
+\centering
+\caption{Capture of the global maximum under partial shading, by bypass
+topology and shading depth.}
+\label{tab:shading}
+\begin{tabular}{@{}c c c c@{}}
+\toprule
+Outer panel irradiance & Grouping & Lost to the clamp & Capture \\
+\midrule
+0.60 & $2 \times 42$ & \SI{0.0}{\watt} & \SI{100.0}{\percent} \\
+0.60 & $3 \times 28$ & \SI{0.0}{\watt} & \SI{100.0}{\percent} \\
+0.44 & $2 \times 42$ & \SI{1.8}{\watt} & \SI{98.7}{\percent} \\
+0.44 & $3 \times 28$ & \SI{0.0}{\watt} & \SI{100.0}{\percent} \\
+0.20 & $2 \times 42$ & \SI{77.1}{\watt} & \SI{44.8}{\percent} \\
+0.20 & $3 \times 28$ & \SI{0.0}{\watt} & \SI{100.0}{\percent} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under the committed grouping and deep shading, the global maximum lies at
+\SI{23.8}{\volt}, below the lower reference clamp, and is therefore
+unreachable. The tracker settles on the best peak it is permitted to reach
+and captures \SI{44.8}{\percent} of the global maximum, losing
+\SI{55.2}{\percent} to the clamp rather than to the algorithm: tracking loss
+is zero in every case in the table, and the entire loss is structural.
+
+Aligning the bypass groups with the panels removes the effect completely. The
+global maximum then lies at \SI{31.9}{\volt}, above the clamp, and capture is
+\SI{100}{\percent} in all three depths.
+
+\subsection{Coupling of the sweep to the bypass topology}
+\label{sec:sweep}
+
+A global sweep was implemented, periodically traversing the reference range
+to locate the global maximum rather than the nearest local one. It costs the
+energy foregone while sweeping and occupies between 15 and \SI{20}{\percent}
+of frames in the runs above.
+
+The two results must be read together and neither is meaningful alone. The
+sweep locates the global maximum, but a maximum below the clamp cannot be
+reached however well it is located; the aligned topology places the maximum
+above the clamp, but a hill-climbing tracker without a sweep still settles on
+whichever peak it encounters first. The conclusion of this section is
+therefore a statement about the pair, and quoting either result on its own
+would misstate it.
+
+\section{Timing on the target}
+\label{sec:timing}
+
+The control routine was measured on the target processor with the cycle
+counter, separately from the testbench, because this is the quantity the
+software-in-the-loop arrangement cannot establish.
+
+The control step consumes 133 cycles typically and 207 in the worst case, or
+\SI{1.22}{\percent} of the control period at \SI{170}{\mega\hertz}. The
+figure is the control step alone and excludes the hardware abstraction calls
+that surround it.
+
+\section{Defects found}
+\label{sec:defects}
+
+The testbench identified four firmware defects that neither static analysis
+nor the automated unit checks then in place had detected. All four are
+defects of interaction between modules, and none was detectable by a module
+test however well written.
+
+Three were exposed by a single stimulus, the cold start from open circuit.
+The tracker seed was set to the maximum reference voltage, which lies above
+the true open-circuit voltage across most of the envelope, so the tracker
+began outside the characteristic. The inversion rule inverted on equality
+even when the measured power was zero on both sides, which is the case
+discussed in Section~\ref{sec:plateau}. A duty-zero condition was misread,
+making the start non-deterministic.
+
+The fourth was exposed by the hardware trip stimulus. The fault-clear
+function was declared in the abstraction header, implemented as an empty
+body, and never called by anyone. Since the fault input latches, any fault,
+however transient, consumed the entire retry budget and ended latched, and
+the transition to the stopped state was unreachable code in hardware.
+
+That stimulus also quantified the latency of the fault path. Between the comparator disabling the power stage and the supervisor observing
+it, 972 frames elapse, or \SI{97}{\milli\second}.
+
+\section{Scope and limitations of the testbench}
+\label{sec:hitl-limits}
+
+Conversion efficiency is not measured, the plant having no loss model of the
+real power stage; it is the subject of Chapter~\ref{ch:bench}. Analogue noise,
+quantisation and switching ripple are absent, which is limitation L7 of
+Section~\ref{sec:limitations} and the reason the values of
+Table~\ref{tab:tracking} bound the algorithm against its own plant rather
+than the assembled system. Thermal behaviour and hardware failure modes are
+outside the model entirely.

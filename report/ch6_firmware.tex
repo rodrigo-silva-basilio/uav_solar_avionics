@@ -1,0 +1,183 @@
+\chapter{Firmware}
+\label{ch:firmware}
+
+\section{Structure}
+\label{sec:fw-structure}
+
+The firmware is organised in four layers, each running at its own rate.
+
+\begin{table}[htbp]
+\centering
+\caption{Firmware layers and their rates.}
+\label{tab:layers}
+\begin{tabular}{@{}l c p{7.0cm}@{}}
+\toprule
+Layer & Rate & Responsibility \\
+\midrule
+Supervision & \SI{10}{\hertz} & state machine, fault policy, thermal derating \\
+Tracking & \SI{100}{\hertz} & perturb and observe, array voltage reference \\
+Control & \SI{10}{\kilo\hertz} & voltage loop with notch, current loop, selector, anti-windup \\
+Hardware abstraction & --- & measurements, duty output, tick, fault status \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Each rate carries a physical justification. The
+control loop must reject plant disturbances, and the resonance of
+Section~\ref{sec:poles} lies near \SI{1}{\kilo\hertz}; a loop running at less
+than roughly ten times that cannot act on it. The tracker must be slow
+relative to the loop, because each perturbation it makes requires time for
+the loop to settle before the resulting power is measured; perturbing faster
+would measure the transient rather than the new equilibrium. The supervisor
+takes only policy decisions, none of which needs resolution finer than tenths
+of a second.
+
+Only the bottom layer has two implementations, one for the board and one for
+the testbench of Chapter~\ref{ch:testbench}. The three above compile
+unchanged in both modes. A conditional compilation directive above the
+abstraction layer would indicate that the layer had been designed wrongly.
+
+\subsection{Testability as a structural constraint}
+\label{sec:testability}
+
+A module should not require infrastructure in order to be tested. The
+constraint looks stylistic and is structural: it determines whether a defect
+is caught in seconds or in weeks. Four consequences follow in the interfaces.
+
+The tracking step \emph{receives} the measured power rather than computing
+it, so it can be tested against a synthetic characteristic with no sensors,
+plant or converter. The supervisor step does not call the abstraction layer
+but returns a state which the caller acts upon, so the fault policy is
+testable on a host machine with no hardware. The control step does not write
+the duty cycle but returns it. The supervisor counts calls rather than
+reading a clock.
+
+The result is measurable in coverage: the tracker and supervisor are
+thoroughly covered by unit checks, and the control loop only partly so. The gap
+is deliberate. The control loop requires a plant that reacts, and
+supplying one is the function of the testbench.
+
+\section{The control layer}
+\label{sec:control-layer}
+
+The control layer implements the compensator of
+Section~\ref{sec:compensator}, the selector of Section~\ref{sec:selector} and
+the capping anti-windup of Section~\ref{sec:antiwindup}. Two implementation details are recorded here,
+both having been defects before they were features.
+
+The notch is discretised with the pre-warping of
+Equation~\eqref{eq:prewarp}. An earlier version placed the notch in parallel
+with the integrator rather than in series, which changes the loop transfer
+function entirely.
+
+The capping margin of Equation~\eqref{eq:capping} must be zero, or the lower
+duty limit must be applied without margin. An earlier version carried a
+margin of 0.01, with which cold start fails at \emph{any} current-loop gain,
+from 0.01 to 100, always with the same capture. The stall threshold in the
+gain, reported in Section~\ref{sec:kicc}, is observable only once that margin
+is removed. This matters beyond the parameter itself: the original simulation
+that established the threshold did not include the lower duty limit, and the
+conclusion drawn from it remained in the guides after the limit had been
+added to the firmware. The result was not invalidated; the assumption that it
+still applied was.
+
+\section{The tracking layer}
+\label{sec:tracker}
+
+The algorithm is perturb and observe. The array has a single power maximum
+whose position is unknown and moves with irradiance and temperature. The
+algorithm steps the reference in one direction, observes whether power
+improved, and reverses if it did not.
+
+The period is \SI{10}{\milli\second} and the step \SI{0.25}{\volt}, which is
+\SI{0.39}{\percent} of the open-circuit voltage and therefore within the
+customary guideline of below one per cent. The step size is a compromise: in
+steady state the algorithm never rests but oscillates about the peak, since
+each step worsens the power and inverts, and the energy lost in that dither
+scales with the square of the step. A large step converges quickly and loses
+more in steady state; a small step does the opposite. The measured dither is
+% VERIFY: see the note in frontmatter.tex.
+two steps, centred on the peak, at a settled tracking efficiency of
+\SI{99.96}{\percent}.
+
+The first call does not act. There is nothing to compare against, so
+recording the power without moving costs one period and avoids a step taken
+on no evidence.
+
+\subsection{The plateau limitation}
+\label{sec:plateau}
+
+The inversion condition tests whether the present power is less than
+\emph{or equal to} the previous. On a power plateau the equality holds, so
+the direction inverts at every step and the reference oscillates between two
+points without advancing.
+
+The choice of the non-strict comparison is deliberate. Near the peak it is
+the correct behaviour, producing a narrow dither rather than drift. Far from
+the peak, on a plateau, it is a trap. The two situations are indistinguishable
+from the information available to the algorithm.
+
+One case of the plateau was resolved. When the array delivers nothing at all,
+the tie means not ``you are at the maximum'' but ``there is no information'':
+at open circuit the lower duty limit holds $d \, V_{pv} = V_{\mathrm{bus}}$
+and the current is exactly zero, so the power is zero on both sides of any
+perturbation. The inversion is therefore suppressed below a threshold
+\begin{equation}
+P_{\mathrm{zero}} = \SI{0.155}{\watt}
+\end{equation}
+derived rather than chosen, as two least-significant bits of ADC current at
+the bus voltage: below that, power is indistinguishable from zero to the
+instrument measuring it. Below the threshold the direction is held and the
+tracker walks in the direction the initialisation intends, downward from open
+circuit.
+
+The general plateau limitation remains open, and the distinction matters. At
+dawn the array delivers a few watts, well above the threshold, and there the
+inversion on equality persists and the reference can stick. The unit checks
+contain a test for each of the two situations, the second present precisely
+so that the unresolved case is not forgotten.
+
+\section{The supervision layer}
+\label{sec:supervisor}
+
+The supervisor holds the state machine, the fault policy and the thermal
+derating. Two design decisions govern its implementation.
+
+Time is counted rather than measured. The supervisor counts its own calls
+instead of reading a clock, which makes its timing deterministic and testable
+on a host machine, and removes any dependence on the timer implementation of
+the abstraction layer.
+
+Panel-absent detection requires both conditions rather than either, because a
+single condition is satisfiable transiently by an ordinary operating point
+and would produce spurious shutdowns.
+
+The fault policy clears the latched hardware trip of
+Section~\ref{sec:fault-policy}, waits a cooldown interval, and rearms,
+latching off permanently after a bounded number of attempts. The cooldown of
+\SI{500}{\milli\second} against a \SI{10}{\hertz} supervisor gives five
+supervisor calls, so the \SI{100}{\milli\second} interval resolution
+contributes phase jitter of \SI{20}{\percent} of the cooldown rather than the
+\SI{100}{\percent} it would contribute at a single tick, and the latch
+follows after \SI{2.5}{\second}, which separates a persistent condition from
+a transient one.
+
+\section{Verification}
+\label{sec:fw-verification}
+
+The firmware carries 138 automated checks, of which 128 are unit checks
+across the control, tracking, supervision, protocol and plant modules, and
+ten verify that constants shared between the firmware and the analysis code
+agree.
+
+The last of these guards against a defect that occurred three times
+independently in this project. A constant copied as a
+literal rather than imported from the source that computes it cannot be seen
+to have gone stale: it continues to look like a plausible number long after
+the value it was copied from has moved. The ten shared-constant checks exist
+because that failure had already happened.
+
+The limits of unit checking are quantified in
+Chapter~\ref{ch:testbench}. All four defects the testbench found are defects
+of interaction between modules, and none was detectable by a module test
+however well written.

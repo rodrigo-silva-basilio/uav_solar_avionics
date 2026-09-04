@@ -1,0 +1,122 @@
+% =====================================================================
+% Power Electronics for a Solar-Powered UAV
+% Rodrigo Silva Basilio - Instituto Superior Tecnico
+%
+% Rebuilt 1 September 2026 from relatorio_v8, whose original source was
+% lost. See RECOVERY.md for what was recovered, what was verified, and
+% what still needs review.
+%
+% Build:  make        (or: latexmk -pdf main.tex)
+% =====================================================================
+\documentclass[11pt,a4paper,twoside]{report}
+
+% ---- Encoding and language ------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+% For Portuguese hyphenation in the Resumo, install texlive-lang-european
+% and change this to: \usepackage[portuguese,english]{babel}
+\usepackage[english]{babel}
+
+% ---- Typeface -------------------------------------------------------
+% mathptmx is Times for text and maths together. It ships with every
+% TeX Live install, so this document builds anywhere without a font
+% hunt. That portability is the point: the previous source was lost
+% partly because it depended on a toolchain that no longer exists.
+\usepackage{mathptmx}
+\usepackage[scaled=0.87]{helvet}   % sans, for headings
+\usepackage{courier}               % mono, for identifiers
+
+% ---- Page geometry --------------------------------------------------
+\usepackage[a4paper,inner=3.0cm,outer=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+
+% ---- Maths and tables -----------------------------------------------
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\sisetup{per-mode=symbol, range-units=single, detect-weight=true}
+
+% ---- Figures and floats ---------------------------------------------
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{float}
+
+% ---- Cross-references and links -------------------------------------
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+% ---- Headers --------------------------------------------------------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE,RO]{\thepage}
+\fancyhead[RE]{\leftmark}
+\fancyhead[LO]{\rightmark}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ---- Shorthands used in the text ------------------------------------
+\newcommand{\etacell}{\ensuremath{\eta_{\mathrm{cell}}}}
+\newcommand{\etamis}{\ensuremath{\eta_{\mathrm{mismatch}}}}
+\newcommand{\etacam}{\ensuremath{\eta_{\mathrm{camber}}}}
+\newcommand{\etaconv}{\ensuremath{\eta_{\mathrm{conv}}}}
+\newcommand{\etatrack}{\ensuremath{\eta_{\mathrm{track}}}}
+\newcommand{\ftemp}{\ensuremath{f_{\mathrm{temp}}}}
+
+\title{Power Electronics for a Solar-Powered UAV\\[0.4em]
+       \large Design, Control and Closed-Loop Model-Based Validation of a\\
+       Maximum Power Point Tracking Converter}
+\author{Rodrigo Silva Bas\'ilio}
+\date{Instituto Superior T\'ecnico, Universidade de Lisboa}
+
+\begin{document}
+
+% ---------------------------------------------------------------------
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\LARGE\bfseries Power Electronics for a Solar-Powered UAV\par}
+\vspace{1em}
+{\large Design, Control and Closed-Loop Model-Based Validation of a\\
+Maximum Power Point Tracking Converter\par}
+\vspace{3em}
+{\large Rodrigo Silva Bas\'ilio\par}
+\vspace{1em}
+{Instituto Superior T\'ecnico, Universidade de Lisboa\par}
+\vspace{2em}
+{Supervisors: Alexandra Moutinho, Alexandre Athayde\par}
+\vfill
+{\itshape Draft. Chapter~\ref{ch:bench} states a protocol whose measured
+columns are not yet filled.\par}
+\vspace{2cm}
+\end{titlepage}
+
+\pagenumbering{roman}
+\input{frontmatter}
+\tableofcontents
+\cleardoublepage
+\listoffigures
+\addcontentsline{toc}{chapter}{List of Figures}
+\cleardoublepage
+\listoftables
+\addcontentsline{toc}{chapter}{List of Tables}
+\cleardoublepage
+\input{nomenclature}
+
+\pagenumbering{arabic}
+\input{ch1_introduction}
+
+
+
+
+\input{ch2_state_of_the_art}
+\input{ch3_energy_model}
+\input{ch4_converter}
+\input{ch5_control}
+\input{ch6_firmware}
+\input{ch7_testbench}
+\input{ch8_bench}
+\input{ch9_conclusions}
+
+\bibliographystyle{ieeetr}
+\bibliography{references}
+
+\end{document}

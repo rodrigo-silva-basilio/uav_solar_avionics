@@ -1,0 +1,213 @@
+\chapter{State of the art}
+\label{ch:state-of-the-art}
+
+\section{Solar-powered aircraft}
+\label{sec:solar-aircraft}
+
+The literature on solar flight divides by scale. High-altitude platforms such
+as Helios and Zephyr target stratospheric station-keeping, where thin air and
+freedom from cloud permit large wingspans and near-continuous insolation.
+Small fixed-wing aircraft operate in the same airspace as conventional UAVs
+and are subject to cloud, to seasonal daylight and to the aerodynamic
+penalties of low Reynolds number flight. The vehicle considered here belongs
+to the second class.
+
+The reference platform is AtlantikSolar. The AS-2 airframe has a
+\SI{5.65}{\meter} wingspan and an all-up mass of approximately
+\SI{6.9}{\kilogram}, and carries 88 back-contact silicon cells over
+\SI{1.35}{\meter\squared} of module area~\cite{oettershagen2017}. The
+accompanying energy-income model~\cite{oettershagen2017b} is unusual in the
+completeness with which quantities are reported as measured where most
+comparable studies assume them, and two of its measurements are used directly
+in Chapter~\ref{ch:energy-model}: the in-flight module temperature rise, and
+the observed behaviour of the commercial MPPT converters at low irradiance.
+
+Sizing methodology for continuous flight is treated comprehensively by
+Noth~\cite{noth2008} and remains the standard reference. Such treatments
+necessarily represent the power converter as a component with a stated
+efficiency, which omits the interaction between converter and array from
+which tracking efficiency arises.
+
+\section{Maximum power point tracking}
+\label{sec:mppt-review}
+
+An MPPT algorithm holds a photovoltaic source at its point of maximum power
+as illumination and temperature move that point. The principal families are
+perturb and observe, incremental conductance, and model-based methods that
+compute the operating point from measured irradiance and temperature.
+
+Perturb and observe is the method used in this work. It perturbs the
+operating point, observes the resulting change in power, and reverses
+direction if power decreased. It requires no model of the source and will
+climb any single-peaked characteristic. Its documented weaknesses are
+steady-state oscillation about the peak, whose energy cost scales with the
+square of the perturbation step, and misattribution under rapidly changing
+irradiance, where a power change caused by the environment is interpreted as
+a response to the perturbation~\cite{hohm2003}.
+
+Reported performance spans a wide range, summarised in
+Table~\ref{tab:po-losses}. The dispersion does not reflect disagreement
+between authors but the evaluation of the same class of algorithm under
+conditions of progressively increasing severity. It follows that a tracking
+efficiency quoted without its test condition is not interpretable, and the
+results of Chapter~7 are reported accordingly.
+
+\begin{table}[htbp]
+\centering
+\caption{Reported tracking losses for perturb and observe.}
+\label{tab:po-losses}
+\begin{tabular}{@{}llc@{}}
+\toprule
+Condition & Loss & Source \\
+\midrule
+Ideal logic, uniform irradiance   & $\approx$ \SI{0.1}{\percent} monthly mean & Martinez-Lopez et al.~\cite{martinezlopez2022} \\
+EN 50530 dynamic profile, real converter & $\approx$ \SI{1.7}{\percent} & Ishaque and Salam~\cite{ishaque2013} \\
+Field, broken cloud               & $\approx$ \SI{3.5}{\percent} & Hohm and Ropp~\cite{hohm2003} \\
+Partial shading                   & tens of per cent & \cite{ishaque2013} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The limitation common to all hill-climbing methods is partial shading. When
+bypass diodes conduct, the array power-voltage characteristic acquires
+multiple local maxima and a hill-climbing method settles on whichever it
+encounters first. Global-search methods address this by periodically sweeping
+the full voltage range, at the cost of the energy foregone during each sweep
+and of substantially more control code.
+
+\section{Validation methodology}
+\label{sec:validation}
+
+Tracking efficiency cannot be measured outdoors. Comparing two algorithms, or
+one algorithm under two conditions, requires the illumination to be identical
+between runs, and sunlight is not repeatable between days, hours, or reliably
+between minutes.
+
+The established response is to replace the array with a controllable source.
+Saloio et al., working at this institution and at the Portuguese Air Force
+Academy, substituted a programmable DC supply driven by measured irradiance
+profiles for precisely this reason, and thereby obtained endurance figures
+comparable between scenarios~\cite{saloio2023}. Martinez-Lopez et al.\ adopt
+the same approach at algorithm level, isolating the tracker with an ideal
+converter and uniform irradiance~\cite{martinezlopez2022}.
+
+A distinction must be drawn between two classes of substitute source. A
+programmable direct-current supply reproduces the level of illumination but
+not the source, possessing no current-voltage characteristic and therefore no
+maximum power point; a tracker evaluated against such a supply is not
+evaluated against any reference. Commercial photovoltaic array simulators, by
+contrast, implement the complete current-voltage characteristic together with
+its dependence on irradiance and temperature, and constitute the standard
+instrument for the dynamic tracking test prescribed by EN 50530. The
+substitution of Saloio et al.~\cite{saloio2023} belongs to the first class and
+that of the EN 50530 procedure to the second.
+
+The arrangement adopted in the present work replaces the array by a
+non-linear model integrated in closed loop with a model of the converter, the
+production firmware executing in that loop. Relative to a commercial array
+simulator this arrangement forgoes the real power stage and its parasitics,
+and is correspondingly weaker as a certification of the converter. It offers
+two properties that a commercial instrument does not provide as configured.
+The first is that the instantaneous true maximum is known analytically at
+every step rather than inferred, which permits tracking efficiency to be
+defined against a reference of zero uncertainty. The second is that arbitrary
+stimuli may be composed, including the irradiance transients of a cloud edge
+synchronised with the roll rate supplied by the trajectory column, which is a
+condition specific to this platform and absent from any standardised profile.
+The comparison against standardised profiles is treated in
+Section~\ref{sec:lit-comparison}.
+
+Methods of this kind are classified by what is real and what is modelled. In
+model-in-the-loop testing both algorithm and plant are models; in
+software-in-the-loop the production code is compiled and executed on a host
+machine against a modelled plant; in processor-in-the-loop that code executes
+on the target processor; in hardware-in-the-loop the plant is emulated by
+dedicated hardware. Each level certifies a different property, and the
+classification of the present testbench is stated in
+Section~\ref{sec:classification}.
+
+Within this research group the progression from simulation through
+hardware-in-the-loop to flight testing is established practice. Athayde et
+al.\ validated tail-sitter stabilisation in a hardware-in-the-loop scenario
+with estimators and controllers implemented on a
+microcontroller~\cite{athayde2024a}, and subsequently in
+flight~\cite{athayde2024b}.
+
+\section{Prior work at this institution}
+\label{sec:prior-work}
+
+Several earlier dissertations at this institution bear on this work.
+
+Parada~\cite{parada2016} conducted the conceptual design of a solar UAV using
+the same cell family, and reported endurances of \SI{7.5}{\hour} at the March
+equinox against approximately \SI{10}{\hour} at the September equinox: a
+\SI{33}{\percent} variation for the same aircraft at the same location,
+attributed there to solar incidence angle. That attribution is not supported
+by the equations given in the same work. The orbital eccentricity factor is
+1.0081 in March against 0.9938 in September and the declinations differ by
+\SI{0.2}{\degree}, so the geometry favours March by approximately
+\SI{1.4}{\percent}. The cause lies instead in the clear-sky index matrix
+published in the same document, according to which September is
+systematically clearer. The result is thus an independent convergence with
+the conclusion of Section~\ref{sec:window-sweep}, obtained a decade earlier
+under a different attribution.
+
+The same work also records that, since the requirement did not specify to
+which equinox the endurance target applied, the design was declared converged
+on satisfying it at one of them; with the design batteries the March case
+yields \SI{7}{\hour} \SI{34}{\minute} and does not meet the target. The text
+states plainly that the requirement is underspecified. It is cited here as a
+documented instance of what follows when the mission window is left free,
+which is the subject of Section~\ref{sec:window-sweep}.
+
+Novoa Rodr\'iguez~\cite{novoa2021} implemented and compared MPPT algorithms
+for a solar boat, and records in Section~6.2 that outdoor testing on separate
+days prevented valid comparison between them, the conclusion drawn being that
+all three function. The observation quantifies the cost of the repeatability
+problem described in Section~\ref{sec:validation}.
+
+Branco~\cite{branco2024} addresses photovoltaic cell cooling by microchannels
+and is entirely numerical.
+
+The literature of switched-mode converter design and of digital control for
+direct-current conversion is not reviewed here. Those bodies of work bear on
+the design decisions of Chapters~\ref{ch:converter} and~\ref{ch:control}
+rather than on the question this chapter frames, and are reviewed at the
+points where they are used: converter topology and component selection in
+Section~\ref{sec:topology}, and averaged modelling and compensator design in
+Section~\ref{sec:plant}.
+
+\section{Position of this work}
+\label{sec:position}
+
+Two features of the surrounding literature define the space this work
+occupies.
+
+The first is the treatment of power conversion in local solar UAV work. The
+LEEUAV programme, a three-institution effort with dedicated dissertations on
+propulsion, aerodynamics, structures, autopilot and communications, procured
+its MPPT converter from a catalogue: a commercial unit rated at
+\SI{140}{\watt}, with a measured mean efficiency of \SI{88.84}{\percent}
+which the accompanying text sets aside in favour of the manufacturer's
+\SI{92}{\percent}~\cite{parada2016}. The scale differs from the present
+converter by a factor of two in power and four in voltage, so the two are not
+the same problem; the observation is that power conversion was the subsystem
+not designed.
+
+The second concerns the reliability of quoted converter performance in this
+application, for which three independent cases are available. The LEEUAV unit
+measured \SI{88.84}{\percent} against a specification of
+\SI{92}{\percent}~\cite{parada2016}. Saloio et al.\ measured
+\SI{92.4}{\percent} against a higher specification~\cite{saloio2023}. The
+AtlantikSolar report documents, from logged flight data, that its converters
+fall to \SI{70}{\percent} efficiency at low power and, more significantly,
+fail to track the maximum power point at all below a certain irradiance,
+persisting in that state for over an hour and a half; the report classifies
+the behaviour as suboptimal and requiring
+improvement~\cite{oettershagen2017b}.
+
+The third case is the most consequential here, because it identifies the
+low-irradiance regime as the one in which commercial trackers demonstrably
+fail. That regime can be exercised deliberately by a stimulus matrix, and is
+a regime in which a single quoted efficiency figure would conceal the failure
+entirely.

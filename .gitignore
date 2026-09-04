@@ -8,4 +8,13 @@ logs/
 bench/*.elf
 firmware/build/
 docs/
-report/
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.lof
+report/*.lot
+report/*.fls
+report/*.fdb_latexmk
+report/*.blg
+report/main.pdf
