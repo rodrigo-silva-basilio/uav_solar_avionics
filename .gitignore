@@ -8,3 +8,4 @@ logs/
 bench/*.elf
 firmware/build/
 docs/
+report/
