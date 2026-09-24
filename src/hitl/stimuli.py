@@ -1,20 +1,22 @@
-"""Cases (a), (b) and (d) of the stimulus matrix in guia_hitl_v4, Part E.
+"""The HITL stimulus matrix of the HITL guide, Part E.
 
-    python -m src.hitl.stimuli            all three
-    python -m src.hitl.stimuli manoeuvre  one of them
+    python -m src.hitl.stimuli            every case
+    python -m src.hitl.stimuli manoeuvre  one of them, by key
+
+Cases here: (a) manoeuvre, (b) cloud edge, (c) partial shading in six
+variants, (d) to (d3) low irradiance, (f) and (g) the current limit, which
+run at a 20 V bus because at 24 V the array cannot reach 14 A anywhere in
+the envelope, and (i) the fault policy end to end.
+
+Not here: (e) panel-absent detection, which the averaged plant cannot
+reproduce (see hitl_plant._derivatives), and (h) the duty sweep, which earns
+its place on the bench where the curve is unknown; in the HITL the model
+knows the true peak and run_hitl already logs the ratio to it.
 
 Each case settles the converter first and only then perturbs it, and the
 tracking figure is taken over the disturbance rather than over the run. A
-figure that includes the cold start measures the walk down from open circuit,
-which case (e) already answered and which would swamp everything here.
-
-Cases (c), (f), (g) and (h) are not here. (f) and (g) need a discharged
-battery, because at 24 V the array cannot reach the 14 A limit anywhere in
-the envelope: 324 W at -20 degC is 13.5 A. (c) needs the shading model in the
-plant. (h) needs firmware that does not exist, and in the HITL it is largely
-redundant anyway, since the model knows the true peak and run_hitl already
-logs the ratio to it; the duty sweep earns its place on the bench, where the
-curve is unknown.
+figure that includes the cold start measures the walk down from open circuit
+and would swamp everything here.
 
 What is being measured, and why it can only be measured here. Tracking
 efficiency under a moving irradiance is a property of the algorithm and the

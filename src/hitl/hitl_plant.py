@@ -34,46 +34,35 @@ Verification
 """
 from __future__ import annotations
 
-import math
-import pathlib
-import re
 from dataclasses import dataclass, field
 
 from src.hitl.pv_source import PvArray
+from src.utils.params_h import define as _define
 
-_HEADER = (pathlib.Path(__file__).resolve().parents[2]
-           / "firmware" / "include" / "params.h")
-_DEFINE = re.compile(r"^#define\s+(\w+)\s+([-\d.eE]+)f?\s*(?:/\*|$)", re.M)
-
-
-def _define(name: str) -> float:
-    """Read a numeric #define from params.h.
-
-    Parsed rather than copied. A copied constant goes stale in silence,
-    which is exactly what check_constants.py did when it kept reporting the
-    old fault cooldown for a day after the header had changed.
-    """
-    for found, value in _DEFINE.findall(_HEADER.read_text()):
-        if found == name:
-            return float(value)
-    raise RuntimeError(f"{name} is not a plain #define in {_HEADER}")
-
-
+# Parsed rather than copied. A copied constant goes stale in silence, which
+# is exactly what check_constants.py did when it kept reporting the old
+# fault cooldown for a day after the header had changed.
 I_TRIP_A = _define("I_TRIP_A")
 
 
 @dataclass
 class PlantParams:
-    """Values shared with firmware/include/params.h and cv_loop_model."""
+    """Values shared with firmware/include/params.h and cv_loop_model.
 
-    l_h: float = 47e-6
-    c_in_f: float = 128e-6
+    The four the firmware also declares are read from params.h, for the
+    reason given at I_TRIP_A: until they were, the plant the tracking figure
+    is measured against could drift from the converter the gains were
+    designed for, and test_shared_constants only watched cv_loop_model.
+    """
+
+    l_h: float = _define("L_H")
+    c_in_f: float = _define("CIN_F")
     c_out_f: float = 470e-6
-    r_l_ohm: float = 0.0231
+    r_l_ohm: float = _define("RL_OHM")
     # The battery is stiff on the timescale of the control loop, so it is
     # modelled as a voltage source behind a resistance rather than by state
     # of charge. A HITL run is seconds; the energy model owns the days.
-    v_batt_v: float = 24.0
+    v_batt_v: float = _define("VBUS_V")
     r_batt_ohm: float = 0.05
     # Not modelled: the body diodes. See the note in _derivatives.
     v_f_body_v: float = 0.9

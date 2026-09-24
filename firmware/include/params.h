@@ -23,7 +23,7 @@
 
 /** Control period [s]. Shared with the plant model as TD.
  *  Not a free choice: the phase margins were computed with this transport
- *  delay, so moving it invalidates the margin table in guia_controlo_v2. */
+ *  delay, so moving it invalidates the margin table in the control guide. */
 #define CONTROL_PERIOD_S        100e-6f
 
 /** MPPT perturbation period [s]. The hard case is a cloud edge at 5 % per
@@ -88,12 +88,19 @@
 
 /** Below this the array is not delivering anything a measurement could
  *  resolve, so a difference between two such readings carries no gradient.
- *  One current LSB is 3.2 mA; at the panel voltages this converter works at
- *  that is of order 0.15 W, and two LSB gives margin without approaching any
- *  power the tracker should be chasing. Derived, not chosen: the alternative
- *  is a threshold picked by eye, which is the failure this file has already
- *  been bitten by twice. */
-#define P_ZERO_W                (2.0f * ADC_LSB_V * I_PV_SCALE * VBUS_V)
+ *  One current LSB is 3.2 mA. Power is v_pv * i_pv, so one LSB is worth
+ *  most at the top of the reference range, 0.20 W at V_REF_MAX_V, and two
+ *  LSB there, 0.40 W, gives margin without approaching any power the
+ *  tracker should be chasing. Derived, not chosen: the alternative is a
+ *  threshold picked by eye, which is the failure this file has already
+ *  been bitten by twice.
+ *
+ *  An earlier version scaled by VBUS_V instead. That came to 0.15 W, which
+ *  is not two LSB at any panel voltage: it is one LSB at 48 V and less than
+ *  one near open circuit, which is exactly where the threshold has to hold,
+ *  since the open-circuit trap it guards against is a question of a single
+ *  count of noise on the current. */
+#define P_ZERO_W                (2.0f * ADC_LSB_V * I_PV_SCALE * V_REF_MAX_V)
 
 /* -------------------------------------------------------------------------
  * Control gains
@@ -157,7 +164,7 @@
  *  stay below R_L*i_L,MPP/V_pv, and at 100 W/m2 that upper bound is 1.5 ADC
  *  counts. The interval is empty.
  *
- *  See docs/cold_start_analysis.md and tools/cold_start.py.
+ *  See cold_start_analysis.md in the project notes and tools/cold_start.py.
  */
 #define D_MIN_MARGIN            0.0f
 
@@ -168,8 +175,6 @@
 /** Perturbation step [V]. 0.39 % of Voc, inside the usual sub-1 % guidance. */
 #define MPPT_STEP_V             0.25f
 
-/** Reference limits [V]. Below the low-irradiance MPP of 35 to 38 V, and
- *  below Voc at -20 C of 64.3 V. */
 /** Lower reference limit [V].
  *
  *  Derived from the duty headroom, not chosen. Below V_bus/D_MAX the lower
@@ -182,7 +187,7 @@
  *  under partial shading: with bypass groups aligned to the panels, the
  *  global peak sits at 30.0 V at 45 C and 26.2 V at 60 C with the array
  *  still delivering 187 W. The duty-headroom argument is the one that
- *  survives; see docs/constants_check.md section 1.
+ *  survives; see constants_check.md section 1 in the project notes.
  *
  *  The true limit moves with the bus, from 22.2 V at the 6S floor to 28.0 V
  *  charged, so this fixed value spends up to 5.8 V of headroom. Making it
@@ -190,6 +195,9 @@
  *  firmware.
  */
 #define V_REF_MIN_V             30.0f
+
+/** Upper reference limit [V]. Below Voc at -20 C (64.3 V), so it is always
+ *  reachable, and above the highest MPP in the envelope. */
 #define V_REF_MAX_V             62.0f
 
 /** Global sweep step [V].
@@ -260,9 +268,18 @@
 #define ABSENT_HOLD_S           5.0f
 
 /** Fault retry policy. Repeated tripping at high cadence is the signature of
- *  broken hardware, and rearming into broken hardware destroys parts. */
+ *  broken hardware, and rearming into broken hardware destroys parts.
+ *
+ *  The converter latches off on the FAULT_MAX_RETRIES-th consecutive fault
+ *  episode. An episode counts as consecutive unless the converter ran
+ *  cleanly for FAULT_HEALTHY_S in between: resetting the budget on every
+ *  rearm, as an earlier version did, meant a fault that recurred a moment
+ *  after each restart was retried at about 1 Hz forever and never latched.
+ *  Sixty seconds is a policy choice, not physics: long against the roughly
+ *  one second cooldown-and-restart cycle, short against a flight. */
 #define FAULT_COOLDOWN_S        0.5f
 #define FAULT_MAX_RETRIES       5
+#define FAULT_HEALTHY_S         60.0f
 
 /* -------------------------------------------------------------------------
  * Thermal
@@ -292,6 +309,18 @@
 #define T_DERATE_START_C        90.0f
 #define T_DERATE_END_C          110.0f
 #define T_FAULT_C               110.0f
+
+/** Temperature below which an overtemperature fault may rearm [degC].
+ *
+ *  Overtemperature waits for the inductor to cool rather than spending the
+ *  retry budget. With a thermal time constant of the order of minutes (the
+ *  HITL plant assumes two, unmeasured), a 0.5 s cooldown
+ *  cannot shed a single kelvin, so an earlier version burned all five
+ *  retries in about five seconds and latched the converter off for the rest
+ *  of the flight on one hot afternoon. Resuming at the derate threshold
+ *  gives 20 K of hysteresis and restarts at the full current limit, from
+ *  which the derating ramp takes over again if the heat returns. */
+#define T_RESUME_C              T_DERATE_START_C
 
 /** NTC readings outside this band mean the sensor is broken, not that the
  *  inductor is at that temperature. A short reads as 630 degC and a broken

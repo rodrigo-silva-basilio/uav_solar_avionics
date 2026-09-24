@@ -9,6 +9,12 @@
  * once per MPPT_TICKS ticks; the supervisor once per SUPERVISOR_TICKS. They
  * are derived from the periods in params.h rather than written as counts, so
  * changing a period cannot leave a stale divisor behind.
+ *
+ * Each cadence has its own down-counter rather than a modulus of one global
+ * tick. A 32-bit tick at 10 kHz wraps after 119 hours, which a seven-day
+ * mission crosses, and 2^32 is not a multiple of either divisor, so the wrap
+ * would put one short interval into both schedules. The counters fire on
+ * exactly the same frames as the modulus did until then.
  */
 #include "control.h"
 #include "hal.h"
@@ -22,13 +28,6 @@
     ((uint32_t)(SWEEP_INTERVAL_S / CONTROL_PERIOD_S + 0.5f))
 #define SUPERVISOR_TICKS ((uint32_t)(1.0f / (SUPERVISOR_HZ * CONTROL_PERIOD_S) \
                                      + 0.5f))
-
-/* Defined by hal_hitl.c only. Weak so a board build links without it. */
-uint32_t hitl_sweep_interval_ticks(void) __attribute__((weak));
-
-void hitl_set_status(uint8_t phase, uint16_t flags, uint16_t isr_cycles,
-                     float v_ref, float i_limit)
-    __attribute__((weak));
 
 static uint16_t status_flags(const control_state_t *c,
                              const supervisor_state_t *s,
@@ -67,7 +66,9 @@ int main(void)
      * start begins with no current drawn. */
     mppt_init(&mppt, V_REF_MAX_V);
 
-    uint32_t tick = 0;
+    uint32_t sup_countdown = SUPERVISOR_TICKS;
+    uint32_t mppt_countdown = MPPT_TICKS;
+    bool heartbeat = false;
     uint32_t since_sweep = 0;
     /* A HITL run may shorten the interval so a few-second stimulus reaches
      * the trigger at all. Zero, and every board build, leaves the
@@ -84,9 +85,17 @@ int main(void)
     for (;;) {
         hal_wait_tick();
         hal_read_all(&m);
-        tick++;
 
-        if (tick % SUPERVISOR_TICKS == 0) {
+        const bool sup_due = (--sup_countdown == 0u);
+        if (sup_due) {
+            sup_countdown = SUPERVISOR_TICKS;
+        }
+        const bool mppt_due = (--mppt_countdown == 0u);
+        if (mppt_due) {
+            mppt_countdown = MPPT_TICKS;
+        }
+
+        if (sup_due) {
             supervisor_step(&supervisor, &m,
                             hal_fault_active(), hal_pgood());
             if (supervisor.clear_request) {
@@ -126,7 +135,8 @@ int main(void)
             }
             pwm_on = want;
 
-            hal_led_heartbeat((tick / SUPERVISOR_TICKS) & 1u);
+            heartbeat = !heartbeat;
+            hal_led_heartbeat(heartbeat);
             hal_led_fault(supervisor.phase == SUP_FAULT);
         }
 
@@ -149,10 +159,11 @@ int main(void)
          * comparison carries information.
          *
          * There is deliberately no check on the current loop having
-         * authority. main cannot see which loop won the arbitration, that
-         * being settled inside control_step, and inventing a proxy here
-         * would be a second opinion about a decision made elsewhere. The
-         * cost of sweeping while the current limit binds is one wasted
+         * authority. control.cc_active reports which loop won the last
+         * cycle, but a single cycle says nothing about the ten minutes to
+         * the next sweep, and a sweep refused because the limit bound at the
+         * instant of the request would simply be deferred a full interval.
+         * The cost of sweeping while the current limit binds is one wasted
          * sweep, which the next one corrects. */
         if (pwm_on && ++since_sweep >= sweep_ticks) {
             since_sweep = 0;
@@ -164,7 +175,7 @@ int main(void)
             since_sweep = 0;
         }
 
-        if (pwm_on && tick % MPPT_TICKS == 0) {
+        if (pwm_on && mppt_due) {
             v_ref = mppt_step(&mppt, m.v_pv * m.i_pv);
         }
 

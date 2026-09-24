@@ -12,6 +12,7 @@
 
 #define ABSENT_TICKS    TICKS(ABSENT_HOLD_S)
 #define COOLDOWN_TICKS  TICKS(FAULT_COOLDOWN_S)
+#define HEALTHY_TICKS   TICKS(FAULT_HEALTHY_S)
 
 /* Long enough to charge the bootstrap capacitor several thousand times over.
  * The time constant is tens of nanoseconds, so this is not a delicate number;
@@ -53,6 +54,7 @@ void supervisor_init(supervisor_state_t *s)
     s->latched = false;
     s->clear_request = false;
     s->cleared = false;
+    s->over_temp = false;
     s->i_limit = I_LIMIT_A;
     s->t_sensor_bad = false;
 }
@@ -68,7 +70,13 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
     s->ticks_in_phase++;
     s->clear_request = false;   /* one-shot */
 
-    s->absent_ticks = panel_absent(m) ? s->absent_ticks + 1 : 0;
+    /* Saturating: at 10 Hz a free-running count would wrap after 13 years
+     * of darkness and read, for one tick, as a panel present. */
+    if (!panel_absent(m)) {
+        s->absent_ticks = 0;
+    } else if (s->absent_ticks < UINT32_MAX) {
+        s->absent_ticks++;
+    }
     /* A broken sensor is not a hot inductor. See T_SENSOR_MIN_C. */
     s->t_sensor_bad = !(m->t_ind > T_SENSOR_MIN_C && m->t_ind < T_SENSOR_MAX_C);
     s->i_limit = s->t_sensor_bad ? I_LIMIT_A
@@ -81,6 +89,7 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
     if ((fault || too_hot) && s->phase != SUP_FAULT) {
         enter(s, SUP_FAULT);
         s->cleared = false;
+        s->over_temp = too_hot;
         return;
     }
 
@@ -94,13 +103,18 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
     case SUP_PRECHARGE:
         if (s->ticks_in_phase >= PRECHARGE_TICKS) {
             enter(s, SUP_RUNNING);
-            /* The retry budget is per fault episode, not per lifetime: a trip
-             * this morning should not narrow the margin this afternoon. */
-            s->retries = 0;
         }
         break;
 
     case SUP_RUNNING:
+        /* The retry budget is per episode, not per lifetime: a trip this
+         * morning should not narrow the margin this afternoon. But reaching
+         * RUNNING is not evidence of health, since a fault that returns a
+         * moment after every restart does exactly that. Only a stretch of
+         * clean running clears the count. */
+        if (s->ticks_in_phase >= HEALTHY_TICKS) {
+            s->retries = 0;
+        }
         if (s->absent_ticks >= ABSENT_TICKS) {
             enter(s, SUP_STOP);
         }
@@ -109,6 +123,25 @@ void supervisor_step(supervisor_state_t *s, const hal_meas_t *m,
     case SUP_FAULT:
         if (s->latched || s->ticks_in_phase < COOLDOWN_TICKS) {
             break;
+        }
+        /* Overtemperature is waited out, not retried. The inductor cannot
+         * shed a kelvin in one cooldown, so retrying would spend the whole
+         * budget in seconds and latch the converter off for the flight.
+         * A sensor that has failed in the meantime is ignored, as it is
+         * everywhere else in this module. */
+        if (too_hot) {
+            s->over_temp = true;
+        }
+        if (s->over_temp) {
+            if (!s->t_sensor_bad && m->t_ind > T_RESUME_C) {
+                break;
+            }
+            s->over_temp = false;
+            if (!fault) {
+                enter(s, SUP_STOP);
+                break;
+            }
+            /* A hardware trip is latched as well: handle it below. */
         }
         /* The HRTIM fault input latches, so `fault` stays asserted after
          * the cooldown whether or not the condition is gone. Clear it and

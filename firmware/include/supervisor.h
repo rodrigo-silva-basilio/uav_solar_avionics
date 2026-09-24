@@ -34,10 +34,12 @@ typedef struct {
     supervisor_phase_t phase;
     uint32_t ticks_in_phase;   /**< Invocations since the phase was entered */
     uint32_t absent_ticks;     /**< Consecutive invocations with no panel */
-    uint32_t retries;          /**< Fault rearm attempts, reset on success */
+    uint32_t retries;          /**< Consecutive fault episodes; reset after
+                                    FAULT_HEALTHY_S of clean running */
     bool     latched;          /**< Retry budget spent; reset required */
     bool     clear_request;    /**< Ask the HAL to clear the hardware latch */
     bool     cleared;          /**< Latch already cleared, this episode */
+    bool     over_temp;        /**< This episode began as overtemperature */
     float    i_limit;          /**< Current limit for the control law [A] */
     bool     t_sensor_bad;     /**< Reading outside the plausibility band */
 } supervisor_state_t;

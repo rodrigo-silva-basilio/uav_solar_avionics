@@ -59,6 +59,18 @@ question and prints a table:
 - `inductor_envelope.py` — thermal envelope of the main inductor
 - `cap_check.py`, `cap_sizing.py`, `current_conditions.py` — converter
   dimensioning checks
+- `pdu_shading.py`, `camber_factor.py`, `camber_tracking.py`,
+  `sweep_cost.py` — partial shading, the global sweep and what it costs
+
+`firmware/` is the converter firmware for the STM32G474; see its README.
+
+`src/hitl/` closes the loop between that firmware, compiled for the host,
+and a plant model, frame by frame in lock step. It is where the tracking
+efficiency is measured.
+
+`tools/check_constants.py` audits the firmware constants that were chosen
+rather than derived; `tools/count_checks.sh` runs every suite and counts
+the checks, refusing to report a total if any failed.
 
 ## Running it
 
@@ -69,6 +81,12 @@ question and prints a table:
     python3 -m src.analysis.sensitivity
     python3 -m src.analysis.window_sweep
     python3 -m src.analysis.cv_loop_model
+
+    make -C firmware test                    # C unit tests
+    make -C firmware                         # HITL binary
+    PYTHONPATH=. python3 -m pytest -q        # Python tests, HITL included
+    PYTHONPATH=. python3 -m src.hitl.stimuli # the HITL stimulus matrix
+    make count-checks                        # all of the above, counted
 
 The first run pulls a year of hourly data from PVGIS and caches it under
 `data/`, which is not tracked. After that it works offline.
@@ -97,9 +115,11 @@ Mismatch and wiring is an allowance, not a measurement, and it is the largest
 single uncertainty here at 151 Wh. It only closes once a wing physically
 exists.
 
-Tracking efficiency is anchored to published figures for uniform irradiance.
-Partial shading of the array would be considerably worse, and whether it
-happens is a geometry question I am still working through.
+Tracking efficiency in the energy model is anchored to published figures for
+uniform irradiance. Partial shading is analysed separately
+(`pdu_shading.py`) and measured on the firmware in the HITL (case (c)); how
+often it occurs in flight still depends on the roll distribution from the
+trajectory work.
 
 Battery capacity loss in the cold is not modelled at all, and September nights
 in the interior get cold enough that it probably should be.

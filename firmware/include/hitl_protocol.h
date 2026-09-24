@@ -110,4 +110,16 @@ typedef struct __attribute__((packed)) {
  */
 uint16_t hitl_crc16(const uint8_t *data, uint16_t len);
 
+/* Hooks that only the HITL HAL defines. Declared weak here, in the one header
+ * both sides include, so the compiler checks the definition in hal_hitl.c
+ * against the call in main.c; a board build links without them and the
+ * addresses compare equal to NULL. */
+
+/** Sweep interval override in control ticks, or 0 for the compiled-in one. */
+uint32_t hitl_sweep_interval_ticks(void) __attribute__((weak));
+
+/** Annotate the next reply frame. Called before hal_write_duty. */
+void hitl_set_status(uint8_t phase, uint16_t flags, uint16_t isr_cycles,
+                     float v_ref, float i_limit) __attribute__((weak));
+
 #endif /* HITL_PROTOCOL_H */

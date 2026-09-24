@@ -11,7 +11,6 @@ Run from the repository root:
 from __future__ import annotations
 
 import math
-import re
 import sys
 from pathlib import Path
 
@@ -19,21 +18,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from src.analysis import cv_loop_model as m  # noqa: E402
+from src.utils.params_h import read_defines  # noqa: E402
 
-HEADER = ROOT / "firmware" / "include" / "params.h"
-DEFINE = re.compile(r"^#define\s+(\w+)\s+([-\d.eE]+)f?\s*(?:/\*|$)", re.M)
-TOL = 1e-9
+REL_TOL = 1e-3
 
 
 def defines() -> dict[str, float]:
     """Numeric #define values from params.h. Expressions are skipped."""
-    out = {}
-    for name, value in DEFINE.findall(HEADER.read_text()):
-        try:
-            out[name] = float(value)
-        except ValueError:
-            pass
-    return out
+    return read_defines()
 
 
 def expected() -> dict[str, float]:
@@ -60,7 +52,7 @@ def test_shared_constants_agree() -> None:
         assert name in header, f"{name} missing from params.h"
         got = header[name]
         rel = abs(got - want) / abs(want) if want else abs(got)
-        assert rel < 1e-3, f"{name}: params.h has {got}, model gives {want}"
+        assert rel < REL_TOL, f"{name}: params.h has {got}, model gives {want}"
 
 
 if __name__ == "__main__":
