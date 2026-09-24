@@ -113,10 +113,28 @@ class ShadedPvArray:
         self._i = currents
         self._v = voltages
 
+    def _index(self) -> None:
+        """Derived lookups, once per curve rather than once per call.
+
+        current() runs forty times a frame (four RK4 stages, ten substeps),
+        and it used to argsort the 4000-point curve and scan it for its
+        extremes on every call. The values are identical; only the work
+        moved.
+        """
+        v, i = self._v, self._i
+        order = np.argsort(v)
+        self._v_sorted = v[order]
+        self._i_sorted = i[order]
+        self._k_oc = int(np.argmax(v))
+        self._v_oc = float(v[self._k_oc])
+        self._v_min = float(v.min())
+        self._i_at_v_min = float(i[int(np.argmin(v))])
+
     def _curve(self) -> tuple[np.ndarray, np.ndarray]:
         key = (self.irradiance, self.temperature_c, self.n_groups)
         if key != self._cache_key:
             self._build()
+            self._index()
             self._cache_key = key
         return self._v, self._i
 
@@ -135,7 +153,7 @@ class ShadedPvArray:
         """
         v, i = self._curve()
         floor = -10.0 * self.photocurrent
-        v_oc = float(v.max())
+        v_oc = self._v_oc
         if v_terminal >= v_oc:
             # Past open circuit the diode conducts hard and the current runs
             # away exponentially. The plant transiently visits voltages the
@@ -152,21 +170,20 @@ class ShadedPvArray:
             # is at index 0 and not at the end: i[-1] is near Isc. Taking
             # the wrong end left the current pinned at +Isc above Voc, which
             # is the array delivering power it does not have.
-            k_oc = int(np.argmax(v))
+            k_oc = self._k_oc
             excess = (v_terminal - v_oc) / self.n_cells
             arg = excess / (N_IDEALITY * VT)
             if arg > 30.0:
                 return floor
             out = float(i[k_oc]) - I_SAT * (np.exp(arg) - 1.0)
             return out if out > floor else floor
-        if v_terminal <= float(v.min()):
+        if v_terminal <= self._v_min:
             # Below the sampled range the string is effectively shorted, so
             # the current is the one at minimum voltage. Held rather than
             # extrapolated: nothing in the converter goes there, and a
             # monotonic constant is what an integrator crossing needs.
-            return float(i[int(np.argmin(v))])
-        order = np.argsort(v)
-        return float(np.interp(v_terminal, v[order], i[order]))
+            return self._i_at_v_min
+        return float(np.interp(v_terminal, self._v_sorted, self._i_sorted))
 
     def voltage(self, i_terminal: float) -> float:
         """Array voltage [V] at a given current, for reference curves."""

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from config import params
 from src.model.simulation import pvgis_daily_profiles, simulate_persistence
-from src.utils.pvgis import fetch_ghi_series, fetch_temp_series
 from src.analysis.window_sweep import fetch_year
 
 

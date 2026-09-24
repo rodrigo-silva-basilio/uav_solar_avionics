@@ -201,8 +201,11 @@ int main(void)
     control_init(&s);
 
     /* An operating point in the middle of the envelope. The path through
-     * control_step does not depend on the values: the only branch is the
-     * minimum selector, and both arms cost the same. */
+     * control_step depends on the values only through short branches: the
+     * minimum selector, the two clamps, the two anti-windup caps and the
+     * guard on the division by v_pv. None of them calls anything or loops,
+     * so the spread between paths is a handful of cycles; the division, the
+     * most expensive single operation, is on this path. */
     hal_meas_t m = {
         .v_pv = 48.4f, .i_pv = 5.86f,
         .v_bus = 24.0f, .i_out = 11.4f, .t_ind = 40.0f,

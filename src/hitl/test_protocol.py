@@ -12,6 +12,7 @@ alignment, endianness and field order together.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +27,7 @@ from src.hitl.protocol import RX_SIZE, TX_SIZE, pack_measurements, unpack_reply
 SUPERVISOR_EVERY = 1000
 ABSENT_FRAMES = 50 * SUPERVISOR_EVERY
 
-BINARY = Path("/tmp/pdu_hitl")
+BINARY = Path(os.environ.get("PDU_HITL_BIN", "/tmp/pdu_hitl"))
 failures = 0
 
 

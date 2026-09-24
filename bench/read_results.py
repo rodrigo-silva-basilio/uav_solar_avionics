@@ -119,7 +119,9 @@ def main() -> int:
     print(f"  stage            {stage} ({STAGES.get(stage, 'unknown')})")
     print(f"  FPU access bits  {v['g_fpu_enabled']:#x}"
           f"  {'(full)' if v['g_fpu_enabled'] == 0xF else '(NOT ENABLED)'}")
-    print(f"  SYSCLK measured  {v['g_sysclk_hz'] / 1e6:.0f} MHz")
+    # Written by bench.c once the switch completes, not measured: it
+    # confirms the code reached that point, not the frequency.
+    print(f"  SYSCLK set to    {v['g_sysclk_hz'] / 1e6:.0f} MHz")
     print(f"  measurement cost {v['g_overhead']} cycles, subtracted")
     print()
     print(f"  control_step     min {v['g_cycles_min']}, "

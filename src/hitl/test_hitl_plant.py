@@ -14,7 +14,7 @@ import math
 import numpy as np
 
 from src.analysis import cv_loop_model as m
-from src.hitl.hitl_plant import Plant, PlantParams
+from src.hitl.hitl_plant import Plant
 from src.hitl.pv_source import PvArray
 
 failures = 0

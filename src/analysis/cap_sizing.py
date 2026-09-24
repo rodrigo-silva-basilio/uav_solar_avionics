@@ -60,8 +60,8 @@ def report(r: dict, args) -> None:
     print(f"INPUT bank (target dV <= {args.dv_in*1e3:g} mV):")
     print(f"  C_in   >= {r['c_in_uF']:.1f} uF   (effective)")
     print(f"  I_rms  =  {r['i_rms_in_A']:.2f} A  <-- SIZES THE BANK. D=0.5 is the")
-    print(f"            worst case for input RMS; rate the bank for this current")
-    print(f"            at 100 kHz with margin, capacitance follows.")
+    print("            worst case for input RMS; rate the bank for this current")
+    print("            at 100 kHz with margin, capacitance follows.")
     print()
     print(f"BOOTSTRAP: C_boot >= {r['c_boot_uF']:.2f} uF for dV <= "
           f"{args.dv_boot*1e3:g} mV at Qg = {args.qg:g} nC -> use 1 uF/25 V X7R "

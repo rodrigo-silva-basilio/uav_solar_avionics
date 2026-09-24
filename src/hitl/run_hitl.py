@@ -49,8 +49,11 @@ from src.hitl.protocol import (FLAG_FAULT_CLEAR, FLAG_PWM_ON, RX_FLAG_FAULT,
                                TX_SIZE, pack_measurements,
                                unpack_reply)
 from src.hitl.pv_source import PvArray
+from src.utils.params_h import define
 
-BINARY = Path("/tmp/pdu_hitl")
+# Same variable as firmware/Makefile, so a baseline and a candidate build can
+# run side by side without overwriting each other's binary.
+BINARY = Path(os.environ.get("PDU_HITL_BIN", "/tmp/pdu_hitl"))
 
 # The control period is 100 us, so one simulated second is ten thousand
 # frames. The supervisor runs at 10 Hz and therefore acts once per thousand,
@@ -60,13 +63,12 @@ FRAMES_PER_SECOND = 10_000
 SUPERVISOR_EVERY = 1_000
 MPPT_EVERY = 100
 
-# Mirrors of params.h, used only to size the settled window and to warn that
-# a run is too short to reach the peak. test_shared_constants owns the real
-# agreement between the two files; these are here so a misleadingly short run
-# announces itself.
-MPPT_STEP_V = 0.25
-V_REF_MIN_V = 30.0
-V_REF_MAX_V = 62.0
+# From params.h, used only to size the settled window and to warn that a run
+# is too short to reach the peak. Read rather than mirrored, so a change to
+# the tracker cannot leave the window sized for the old one.
+MPPT_STEP_V = define("MPPT_STEP_V")
+V_REF_MIN_V = define("V_REF_MIN_V")
+V_REF_MAX_V = define("V_REF_MAX_V")
 
 
 @dataclass
@@ -315,7 +317,7 @@ def run(frames: int,
                     p_available_w=peak.get(),
                     phase=reply.phase_name,
                     flags="|".join(reply.flag_names()),
-                    isr_cycles=getattr(reply, "isr_cycles", 0),
+                    isr_cycles=reply.isr_cycles,
                 ))
 
                 plant.step(reply.duty, pwm_on=pwm_on)

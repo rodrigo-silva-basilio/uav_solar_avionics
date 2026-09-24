@@ -72,8 +72,19 @@ static void clock_init(void)
     RCC->CR |= RCC_CR_PLLON;
     while (!(RCC->CR & RCC_CR_PLLRDY)) { }
 
+    /* RM0440 requires the jump to a system clock above 80 MHz to pass
+     * through an intermediate step with the AHB prescaler at 2, held for at
+     * least 1 us, to limit the current step on the regulator. ST's own
+     * HAL_RCC_ClockConfig does the same. VERIFY AT BRING-UP against the
+     * reference manual revision in use. */
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE) | RCC_CFGR_HPRE_DIV2;
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;
     while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) { }
+
+    /* At 85 MHz HCLK a microsecond is 85 cycles; 200 iterations of a
+     * volatile loop is several times that on any optimisation level. */
+    for (volatile uint32_t i = 0; i < 200u; i++) { }
+    RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE) | RCC_CFGR_HPRE_DIV1;
 
     SystemCoreClock = SYSCLK_HZ;
 }
@@ -151,8 +162,18 @@ void hal_write_duty(float d) { (void)d; }
 void hal_pwm_enable(void) { }
 void hal_pwm_disable(void) { }
 void hal_precharge_bootstrap(void) { }
+/* Control periods that overran. If the flag is already set on entry the
+ * previous period took longer than TICK_US, and any further overruns in that
+ * same period are lost, since the flag cannot count. Nonzero here means the
+ * 10 kHz timing the margins assume is not being met; read it in the debugger
+ * until hal_log exists. */
+volatile uint32_t hal_tick_overruns;
+
 void hal_wait_tick(void)
 {
+    if (TIM6->SR & TIM_SR_UIF) {
+        hal_tick_overruns++;
+    }
     while (!(TIM6->SR & TIM_SR_UIF)) { }
     TIM6->SR = (uint16_t)~TIM_SR_UIF;
 }

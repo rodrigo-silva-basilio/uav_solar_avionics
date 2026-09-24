@@ -10,7 +10,7 @@ CC      := gcc
 CFLAGS  := -std=c11 -Wall -Wextra -Iinclude
 LDLIBS  := -lm
 
-HITL_BIN := /tmp/pdu_hitl
+HITL_BIN ?= $(or $(PDU_HITL_BIN),/tmp/pdu_hitl)
 HITL_SRC := src/main.c src/control.c src/mppt.c src/supervisor.c \
             src/hal/hal_hitl.c
 

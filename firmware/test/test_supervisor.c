@@ -142,11 +142,12 @@ static void test_fault_recovers_then_latches(void)
 
 /* A trip in the morning should not narrow the margin in the afternoon, so the
  * budget is per episode rather than per lifetime. */
-static void test_retry_budget_resets_after_a_clean_start(void)
+static void test_retry_budget_resets_after_a_clean_run(void)
 {
     supervisor_state_t s;
     hal_meas_t day = sunlit();
     const int cooldown = (int)(FAULT_COOLDOWN_S * SUPERVISOR_HZ) + 2;
+    const int healthy = (int)(FAULT_HEALTHY_S * SUPERVISOR_HZ) + 1;
 
     printf("retry budget\n");
     supervisor_init(&s);
@@ -154,10 +155,67 @@ static void test_retry_budget_resets_after_a_clean_start(void)
 
     for (int episode = 0; episode < FAULT_MAX_RETRIES + 3; episode++) {
         run(&s, &day, true, true, 1);
-        run(&s, &day, false, true, cooldown + 5);
+        run(&s, &day, false, true, cooldown + 5 + healthy);
     }
     check(!s.latched, "isolated trips over time do not exhaust the budget");
     check(s.phase == SUP_RUNNING, "and the converter keeps running");
+}
+
+/* The signature of broken hardware: the fault clears during the cooldown,
+ * the converter restarts, and it trips again straight away. Each restart
+ * reaches RUNNING, which an earlier version took as proof of health and so
+ * retried forever at about one hertz. */
+static void test_fault_recurring_after_each_restart_latches(void)
+{
+    supervisor_state_t s;
+    hal_meas_t day = sunlit();
+
+    printf("recurring fault\n");
+    supervisor_init(&s);
+    run(&s, &day, false, true, 5);
+
+    int restarts = 0;
+    for (int i = 0; i < 2000 && !s.latched; i++) {
+        const bool trip = (s.phase == SUP_RUNNING);
+        restarts += trip;
+        supervisor_step(&s, &day, trip, true);
+    }
+    check(s.latched, "a fault that returns on every restart latches");
+    check(restarts == FAULT_MAX_RETRIES,
+          "after exactly FAULT_MAX_RETRIES episodes");
+    check(!supervisor_wants_pwm(&s), "and leaves the stage off");
+}
+
+/* Overtemperature is waited out. The inductor cools over minutes, so a
+ * policy that retried on the fault cooldown would latch within seconds. */
+static void test_overtemperature_waits_to_cool(void)
+{
+    supervisor_state_t s;
+    hal_meas_t day = sunlit();
+    hal_meas_t hot = day;
+    hal_meas_t warm = day;
+    hal_meas_t cool = day;
+    hot.t_ind = T_FAULT_C + 5.0f;
+    warm.t_ind = 0.5f * (T_RESUME_C + T_FAULT_C);
+    cool.t_ind = T_RESUME_C - 5.0f;
+
+    printf("overtemperature recovery\n");
+    supervisor_init(&s);
+    run(&s, &day, false, true, 5);
+
+    run(&s, &hot, false, true, 1);
+    check(s.phase == SUP_FAULT, "trips on overtemperature");
+
+    /* Five minutes hot, then five warm: far longer than the whole retry
+     * budget on the fault cooldown. */
+    run(&s, &hot, false, true, (int)(300.0f * SUPERVISOR_HZ));
+    run(&s, &warm, false, true, (int)(300.0f * SUPERVISOR_HZ));
+    check(!s.latched, "does not spend the retry budget while hot");
+    check(s.retries == 0u, "and counts no retries");
+    check(s.phase == SUP_FAULT, "stays off until below the resume threshold");
+
+    run(&s, &cool, false, true, 5);
+    check(s.phase == SUP_RUNNING, "restarts once cool");
 }
 
 static void test_thermal_derating(void)
@@ -228,7 +286,9 @@ int main(void)
     test_waits_for_the_auxiliary_supply();
     test_panel_detection_needs_both_conditions();
     test_fault_recovers_then_latches();
-    test_retry_budget_resets_after_a_clean_start();
+    test_retry_budget_resets_after_a_clean_run();
+    test_fault_recurring_after_each_restart_latches();
+    test_overtemperature_waits_to_cool();
     test_thermal_derating();
     test_overtemperature_stops_the_stage();
     test_broken_sensor_does_not_fault();

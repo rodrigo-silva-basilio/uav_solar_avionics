@@ -137,7 +137,6 @@ def simulate_persistence(
             soc_timeline.append(soc_t)
             pv_timeline.append(pv_t)
 
-    first_day_end = per_day[0]["final_soc"] if per_day else initial_soc
     min_margin = (
         min(d["min_soc"] for d in per_day) - params.MIN_SOC if per_day else 0.0
     )
@@ -145,8 +144,10 @@ def simulate_persistence(
     unmet_wh = sum(d["unmet_wh"] for d in per_day)
     closing = [d["final_soc"] for d in per_day]
     half = len(closing) // 2
+    # A trend needs two halves. With one day, --n-days 1 on the command
+    # line, the first half is empty and the division used to raise.
     drain = (sum(closing[:half]) / half
-            - sum(closing[half:]) / (len(closing) - half))
+             - sum(closing[half:]) / (len(closing) - half)) if half else 0.0
 
     return {
         "initial_soc": initial_soc,
@@ -190,6 +191,13 @@ def pvgis_daily_profiles(
     temp_series must be aligned index-for-index (both come from the same
     PVGIS payload via src.utils.pvgis).
     """
+    needed = (start_day + n_days) * 24
+    if start_day < 0 or needed > min(len(ghi_series), len(temp_series)):
+        # Past the end the slices come back short, and the failure surfaced
+        # as an IndexError from inside the integrator, hours into the day.
+        raise ValueError(
+            f"days {start_day} to {start_day + n_days - 1} need {needed} "
+            f"hourly samples; the series has {len(ghi_series)}")
     profiles: list[GenerationFn] = []
     for day in range(n_days):
         base = (start_day + day) * 24

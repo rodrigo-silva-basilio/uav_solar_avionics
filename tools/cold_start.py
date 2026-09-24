@@ -181,7 +181,7 @@ def static_check() -> None:
         print(f"  {v:>7.1f}{d_min:>9.4f}{i_forced:>14.1f} A"
               f"{d_cc:>12.4f}{RL * I_LIMIT / v:>12.5f}{flag}")
     print(f"\n  current limit {I_LIMIT} A, hardware trip {I_TRIP} A")
-    print(f"  margin must satisfy  0 < margin < R_L*I_limit/V_pv,")
+    print("  margin must satisfy  0 < margin < R_L*I_limit/V_pv,")
     print(f"  that is below {RL * I_LIMIT / 64.0:.5f} across the envelope.")
 
 
