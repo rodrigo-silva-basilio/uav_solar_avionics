@@ -9,7 +9,8 @@
  * verification available.
  *
  * Filled in by layer, each layer compiling before the next is written:
- * clocks and GPIO, HRTIM, ADC, then COMP and DAC. The HRTIM comes before
+ * clocks and GPIO, HRTIM, ADC, then COMP and DAC (layer numbers 1, 3, 2,
+ * 4 are historical). The HRTIM comes before
  * the ADC because the ADC trigger is an HRTIM compare: an ADC layer written
  * first would have to run on a software trigger, which works, survives
  * review, and puts random ripple error on every current reading.
@@ -24,15 +25,6 @@
 #include "params.h"
 
 #include "stm32g474xx.h"
-
-void hal_read_all(hal_meas_t *m)
-{
-    m->v_pv = 0.0f;
-    m->i_pv = 0.0f;
-    m->v_bus = 0.0f;
-    m->i_out = 0.0f;
-    m->t_ind = 0.0f;
-}
 
 /* ---- Layer 1: clocks, GPIO, tick, micros -------------------------------
  *
@@ -123,12 +115,14 @@ static void gpio_init(void)
     GPIOB->PUPDR &= ~(3UL << (PGOOD_PIN * 2));
 }
 
-/* TIM6 paces the control loop, TIM2 counts microseconds.
+/* TIM2 counts microseconds.
  *
- * TIM6 free-runs and hal_wait_tick spins on its update flag: main() is a
- * superloop, not an ISR, so there is nothing for an interrupt to preempt.
- * If the control path ever moves into an interrupt this function changes and
- * nothing above it does.
+ * The control loop used to be paced by TIM6. It is now paced by the end of
+ * the ADC sequence (layer 2), which the HRTIM triggers, so the samples the
+ * control step uses are never older than the conversion itself. With TIM6
+ * the phase between the two timers was arbitrary and the sample age could
+ * reach a full control period on top of the transport delay the phase
+ * margins were computed with.
  *
  * TIM2 is 32-bit at 1 MHz, so hal_micros wraps every 71.6 minutes as hal.h
  * documents. The DWT cycle counter would have been free, but at 170 MHz it
@@ -136,18 +130,10 @@ static void gpio_init(void)
  *
  * APB1 runs at SYSCLK with no prescaler, so the timer clock is 170 MHz.
  */
-#define TICK_US   100u
-
 static void timers_init(void)
 {
-    RCC->APB1ENR1 |= RCC_APB1ENR1_TIM6EN | RCC_APB1ENR1_TIM2EN;
+    RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN;
     (void)RCC->APB1ENR1;
-
-    TIM6->PSC = (SYSCLK_HZ / 1000000UL) - 1UL;   /* 1 MHz */
-    TIM6->ARR = TICK_US - 1UL;
-    TIM6->EGR = TIM_EGR_UG;
-    TIM6->SR = 0;
-    TIM6->CR1 = TIM_CR1_CEN;
 
     TIM2->PSC = (SYSCLK_HZ / 1000000UL) - 1UL;   /* 1 MHz */
     TIM2->ARR = 0xFFFFFFFFUL;
@@ -214,6 +200,15 @@ _Static_assert(HRTIM_PER <= 0xFFDFu, "HRTIM period above the 0xFFDF ceiling");
 
 #define TIMA            (HRTIM1->sTimerxRegs[0])
 
+/* Fault input digital filter: 3 is fHRTIM with N = 8, about 47 ns. Enough
+ * to reject a single-cycle glitch, short against the sub-microsecond trip
+ * the protection design assumes. Tune on the bench if switching noise
+ * trips it. */
+#define HRTIM_FLT_FILTER 3u
+
+/* Switching periods per control period. */
+#define HRTIM_ADC_DIV   ((uint32_t)(CONTROL_PERIOD_S * F_SW_HZ + 0.5f))
+
 static void hrtim_init(void)
 {
     RCC->APB2ENR |= RCC_APB2ENR_HRTIM1EN;
@@ -246,6 +241,24 @@ static void hrtim_init(void)
     TIMA.SETx1R = HRTIM_SET1R_PER;
     TIMA.RSTx1R = HRTIM_RST1R_CMP1;
 
+    /* ADC trigger 1 on timer A compare 3, kept at half of compare 1 by
+     * hal_write_duty: the midpoint of the on-time, where the inductor
+     * current equals its average. Postscaled so that one switching period
+     * in HRTIM_ADC_DIV starts a conversion, which makes the control rate
+     * exactly F_SW_HZ / HRTIM_ADC_DIV. The counter runs whether or not the
+     * outputs are enabled, so the control loop keeps its cadence with the
+     * stage off. */
+    TIMA.CMP3xR = HRTIM_CMP_MIN;
+    HRTIM1->sCommonRegs.ADC1R = HRTIM_ADC1R_AD1TAC3;
+    HRTIM1->sCommonRegs.ADCPS1 = (HRTIM_ADC_DIV - 1u) << HRTIM_ADCPS1_AD1PSC_Pos;
+
+    /* Fault 4 from COMP1 (layer 4), active high, internal source, short
+     * digital filter. Enabled for timer A before the counter starts. */
+    HRTIM1->sCommonRegs.FLTINR1 = HRTIM_FLTINR1_FLT4E | HRTIM_FLTINR1_FLT4P
+                                | HRTIM_FLTINR1_FLT4SRC_0
+                                | (HRTIM_FLT_FILTER << HRTIM_FLTINR1_FLT4F_Pos);
+    TIMA.FLTxR = HRTIM_FLTR_FLT4EN;
+
     /* Move the preloaded PER and CMP1 into the active registers before the
      * counter starts, then start it. Outputs stay disabled. */
     HRTIM1->sCommonRegs.CR2 = HRTIM_CR2_TASWU;
@@ -263,12 +276,227 @@ static void hrtim_init(void)
                  | (2UL << (PWM_H_PIN * 2u)) | (2UL << (PWM_L_PIN * 2u));
 }
 
+/* ---- Layer 4: overcurrent trip, COMP1 + DAC3 into HRTIM fault 4 --------
+ *
+ * COMP1 compares I_OUT_SNS on PA1 (COMP1_INP) against DAC3 channel 1, an
+ * internal-only DAC, set to I_TRIP_V. Its output is routed inside the chip
+ * to HRTIM fault input 4, which forces both outputs to their inactive fault
+ * state within the filter delay, with no software in the path.
+ *
+ * The route was measured, after a false start worth recording (Nucleo-
+ * G474RE, 25 October 2026). A first test inverted the comparator with its
+ * polarity bit and reported FLT6; the HAL was switched to FLT6 and then
+ * showed a fault at rest. FLT6 has an internal source that is active at
+ * rest, and the polarity trick had never raised the comparator at all. The
+ * clean measurement drives PA1 to 3.3 V, confirms COMP1 high, and sees FLT4
+ * fire. bringup/bringup_trip.c now subtracts the inputs already active at
+ * rest before attributing a flag to the comparator.
+ *
+ * INMSEL = 4 selecting DAC3_CH1 is from the manual. The bring-up drives PA1
+ * to 3.3 V and to ground, which shows the threshold lies between the two
+ * but not that it is 2.2 V: test 1.7 on the board, or the optional
+ * low-threshold trip test, closes that.
+ *
+ * Latching and clearing. The HRTIM disables the outputs on a fault and they
+ * stay disabled until software enables them again, which it cannot do while
+ * the fault input is still active. hal_fault_active() reports the latched
+ * flag OR the live comparator output, so a clear issued while the current is
+ * still above the threshold is not mistaken for recovery: that is the "by
+ * level, not by edge" requirement from HITL case (i).
+ */
+#define DAC3_HFSEL_ABOVE_160MHZ 2u
+#define DAC3_MODE_INTERNAL      3u      /* on-chip only, buffer off */
+#define COMP1_INM_DAC3_CH1      4u
+#define COMP1_HYST_20MV         2u      /* 0.2 A at 0.1 V per amp */
+
+static void trip_init(void)
+{
+    RCC->AHB2ENR |= RCC_AHB2ENR_DAC3EN;
+    RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
+    (void)RCC->APB2ENR;
+
+    uint32_t code = (uint32_t)(I_TRIP_V / ADC_VREF_V * ADC_COUNTS + 0.5f);
+    if (code > 4095u) {
+        code = 4095u;
+    }
+    DAC3->MCR = (DAC3_HFSEL_ABOVE_160MHZ << DAC_MCR_HFSEL_Pos)
+              | (DAC3_MODE_INTERNAL << DAC_MCR_MODE1_Pos);
+    DAC3->DHR12R1 = code;
+    DAC3->CR = DAC_CR_EN1;
+    while (!(DAC3->SR & DAC_SR_DAC1RDY)) { }
+
+    COMP1->CSR = (COMP1_INM_DAC3_CH1 << COMP_CSR_INMSEL_Pos)
+               | (COMP1_HYST_20MV << COMP_CSR_HYST_Pos)
+               | COMP_CSR_EN;                       /* INPSEL 0 = PA1 */
+
+    /* DAC settling and comparator start-up are a few microseconds. */
+    const uint32_t t0 = hal_micros();
+    while ((hal_micros() - t0) < 20u) { }
+}
+
+/* ---- Layer 2: ADC ---------------------------------------------------------
+ *
+ * All five sense inputs are on ADC1, in one regular sequence triggered by
+ * HRTIM ADC trigger 1 and moved to RAM by DMA1 channel 1 in circular mode.
+ *
+ *   rank  pin    channel  signal      sampling
+ *   1     PA1    IN2      I_OUT_SNS   12.5 cycles   first: closest to mid on-time
+ *   2     PA2    IN3      I_PV_SNS    12.5
+ *   3     PA3    IN4      V_PV_SNS    24.5
+ *   4     PB0    IN15     V_BUS_SNS   24.5
+ *   5     PB12   IN11     NTC_SNS     47.5
+ *
+ * Channel numbers from the G474 datasheet pin table. VERIFY on the board at
+ * test 1.7, which applies a known level to each input in turn: the Nucleo
+ * cannot check the mapping without external wiring.
+ *
+ * Clock: synchronous, HCLK / 4 = 42.5 MHz, under the 60 MHz limit, and
+ * synchronous so that the trigger-to-sample latency is deterministic rather
+ * than jittering by one asynchronous clock. The sequence takes 184 ADC
+ * cycles, 4.3 us, so the first sample sits at the midpoint of the on-time
+ * and the last lands 4 us later; the voltages and the temperature move far
+ * too slowly for that to matter.
+ *
+ * The output current comes first because it is the one that carries the
+ * 2.55 A ripple: the input current is smoothed by the bulk capacitors.
+ *
+ * Trigger selection EXTSEL = 21 is HRTIM_ADC_TRG1 in the RM0440 table for
+ * ADC1/2. A wrong value does not fail loudly here: the ADC simply never
+ * converts and hal_wait_tick never returns. bringup/bringup_adc.c checks the
+ * cadence and the trigger position against the HRTIM counter.
+ */
+#define ADC_N_CH        5u
+#define ADC_EXTSEL_HRTIM_TRG1   21u
+
+enum { RK_I_OUT = 0, RK_I_PV, RK_V_PV, RK_V_BUS, RK_NTC };
+
+static volatile uint16_t g_adc[ADC_N_CH];
+
+#define SMP_12_5        2u
+#define SMP_24_5        3u
+#define SMP_47_5        4u
+
+static void adc_init(void)
+{
+    RCC->AHB2ENR |= RCC_AHB2ENR_ADC12EN;
+    RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN | RCC_AHB1ENR_DMAMUX1EN;
+    (void)RCC->AHB1ENR;
+
+    /* Analogue mode on the five inputs. This is also the reset state, set
+     * explicitly so that no later layer can leave one of them digital. */
+    GPIOA->MODER |= (3UL << (1u * 2u)) | (3UL << (2u * 2u)) | (3UL << (3u * 2u));
+    GPIOB->MODER |= (3UL << (0u * 2u)) | (3UL << (12u * 2u));
+
+    /* Synchronous clock, HCLK / 4. Writable only with both ADCs disabled. */
+    ADC12_COMMON->CCR = (ADC12_COMMON->CCR & ~ADC_CCR_CKMODE)
+                      | (3UL << ADC_CCR_CKMODE_Pos);
+
+    /* Out of deep power down, regulator on, 20 us start-up. */
+    ADC1->CR &= ~ADC_CR_DEEPPWD;
+    ADC1->CR |= ADC_CR_ADVREGEN;
+    const uint32_t t0 = hal_micros();
+    while ((hal_micros() - t0) < 25u) { }
+
+    /* Single-ended calibration, with the ADC disabled. */
+    ADC1->CR &= ~ADC_CR_ADCALDIF;
+    ADC1->CR |= ADC_CR_ADCAL;
+    while (ADC1->CR & ADC_CR_ADCAL) { }
+    for (volatile uint32_t i = 0; i < 64u; i++) { }   /* >4 ADC clocks */
+
+    ADC1->ISR = ADC_ISR_ADRDY;
+    ADC1->CR |= ADC_CR_ADEN;
+    while (!(ADC1->ISR & ADC_ISR_ADRDY)) { }
+
+    ADC1->SMPR1 = (SMP_12_5 << ADC_SMPR1_SMP2_Pos)
+                | (SMP_12_5 << ADC_SMPR1_SMP3_Pos)
+                | (SMP_24_5 << ADC_SMPR1_SMP4_Pos);
+    ADC1->SMPR2 = (SMP_47_5 << ADC_SMPR2_SMP11_Pos)
+                | (SMP_24_5 << ADC_SMPR2_SMP15_Pos);
+
+    ADC1->SQR1 = ((ADC_N_CH - 1u) << ADC_SQR1_L_Pos)
+               | (2u  << ADC_SQR1_SQ1_Pos)
+               | (3u  << ADC_SQR1_SQ2_Pos)
+               | (4u  << ADC_SQR1_SQ3_Pos)
+               | (15u << ADC_SQR1_SQ4_Pos);
+    ADC1->SQR2 = (11u << ADC_SQR2_SQ5_Pos);
+
+    /* DMA before the ADC is started, or the first sequence is lost. */
+    DMAMUX1_Channel0->CCR = 5u << DMAMUX_CxCR_DMAREQ_ID_Pos;    /* ADC1 */
+    DMA1_Channel1->CCR = 0;
+    DMA1_Channel1->CPAR = (uint32_t)&ADC1->DR;
+    DMA1_Channel1->CMAR = (uint32_t)g_adc;
+    DMA1_Channel1->CNDTR = ADC_N_CH;
+    DMA1_Channel1->CCR = DMA_CCR_MINC | DMA_CCR_CIRC
+                       | DMA_CCR_PSIZE_0 | DMA_CCR_MSIZE_0 | DMA_CCR_EN;
+
+    /* 12 bit, right aligned, rising edge of HRTIM trigger 1, circular DMA,
+     * and overwrite on overrun so that a late read costs a stale sample
+     * rather than stopping the converter. */
+    ADC1->CFGR = ADC_CFGR_DMAEN | ADC_CFGR_DMACFG | ADC_CFGR_OVRMOD
+               | ADC_CFGR_EXTEN_0
+               | (ADC_EXTSEL_HRTIM_TRG1 << ADC_CFGR_EXTSEL_Pos);
+
+    ADC1->ISR = ADC_ISR_EOS | ADC_ISR_EOC | ADC_ISR_OVR;
+    ADC1->CR |= ADC_CR_ADSTART;     /* armed; converts on each trigger */
+}
+
+/* Natural logarithm without libm, which the board build does not link.
+ * x = m * 2^e with m in [1, 2); ln m = 2 atanh(s), s = (m - 1)/(m + 1) in
+ * [0, 1/3]. Five terms leave an error below 4e-7, against 1e-4 needed for
+ * 0.01 K on the NTC. */
+static float ln_f(float x)
+{
+    union { float f; uint32_t u; } v = { .f = x };
+    const int32_t e = (int32_t)((v.u >> 23) & 0xFFu) - 127;
+    v.u = (v.u & 0x007FFFFFu) | 0x3F800000u;
+    const float s = (v.f - 1.0f) / (v.f + 1.0f);
+    const float s2 = s * s;
+    const float series = s * (1.0f + s2 * (1.0f / 3.0f + s2 * (1.0f / 5.0f
+                       + s2 * (1.0f / 7.0f + s2 * (1.0f / 9.0f)))));
+    return (float)e * 0.69314718f + 2.0f * series;
+}
+
+/* NTC as the lower leg under NTC_R_TOP_OHM to 3V3_A. Beta model. A reading
+ * at either rail cannot be a temperature, so it is mapped well outside the
+ * sensor band in params.h and the supervisor flags the sensor instead of
+ * acting on it: a short as hot, an open trace as cold, as params.h expects. */
+static float ntc_temp_c(uint16_t counts)
+{
+    if (counts < 2u) {
+        return 300.0f;
+    }
+    if (counts > 4093u) {
+        return -100.0f;
+    }
+    const float c = (float)counts;
+    const float r = NTC_R_TOP_OHM * c / (ADC_COUNTS - c);
+    const float inv_t = (1.0f / 298.15f) + ln_f(r / NTC_R25_OHM) / NTC_BETA_K;
+    return (1.0f / inv_t) - 273.15f;
+}
+
+/* Called once per control period, straight after hal_wait_tick, so the DMA
+ * finished writing this set at least the call overhead ago and the next set
+ * is one full control period away: the copy is coherent without a lock.
+ *
+ * Offsets and gains from the calibration of test 1.7 belong here, between
+ * the counts and the scale factors. Until then the nominal scales apply. */
+void hal_read_all(hal_meas_t *m)
+{
+    m->i_out = (float)g_adc[RK_I_OUT] * ADC_LSB_V * I_OUT_SCALE;
+    m->i_pv  = (float)g_adc[RK_I_PV]  * ADC_LSB_V * I_PV_SCALE;
+    m->v_pv  = (float)g_adc[RK_V_PV]  * ADC_LSB_V * V_PV_SCALE;
+    m->v_bus = (float)g_adc[RK_V_BUS] * ADC_LSB_V * V_BUS_SCALE;
+    m->t_ind = ntc_temp_c(g_adc[RK_NTC]);
+}
+
 void hal_init(void)
 {
     clock_init();
     gpio_init();
     timers_init();
+    trip_init();        /* comparator settled before the fault is armed */
     hrtim_init();
+    adc_init();
 }
 
 /* The caller clamps to the control limits. This clamp is only the hardware
@@ -285,7 +513,14 @@ void hal_write_duty(float d)
     } else {
         cmp = (uint32_t)(c + 0.5f);
     }
+    uint32_t mid = cmp / 2u;
+    if (mid < HRTIM_CMP_MIN) {
+        mid = HRTIM_CMP_MIN;
+    }
+    /* Both preloaded, both transfer on the same roll-over: the trigger can
+     * never sit at the midpoint of a duty that is not the one applied. */
     TIMA.CMP1xR = cmp;
+    TIMA.CMP3xR = mid;
 }
 
 void hal_pwm_enable(void)
@@ -309,7 +544,7 @@ void hal_precharge_bootstrap(void)
 }
 
 /* Control periods that overran. If the flag is already set on entry the
- * previous period took longer than TICK_US, and any further overruns in that
+ * previous period took longer than one control period, and any further overruns in that
  * same period are lost, since the flag cannot count. Nonzero here means the
  * 10 kHz timing the margins assume is not being met; read it in the debugger
  * until hal_log exists. */
@@ -317,15 +552,28 @@ volatile uint32_t hal_tick_overruns;
 
 void hal_wait_tick(void)
 {
-    if (TIM6->SR & TIM_SR_UIF) {
+    if (ADC1->ISR & ADC_ISR_EOS) {
         hal_tick_overruns++;
     }
-    while (!(TIM6->SR & TIM_SR_UIF)) { }
-    TIM6->SR = (uint16_t)~TIM_SR_UIF;
+    while (!(ADC1->ISR & ADC_ISR_EOS)) { }
+    ADC1->ISR = ADC_ISR_EOS;            /* write 1 to clear */
+    /* EOS is raised at the end of the last conversion; the DMA moves that
+     * result a few cycles later. In circular mode the count reloads to the
+     * sequence length after the last transfer, which is the signal that
+     * the whole set is in RAM. */
+    while (DMA1_Channel1->CNDTR != ADC_N_CH) { }
 }
 
-bool hal_fault_active(void) { return false; }
-void hal_fault_clear(void) { }
+bool hal_fault_active(void)
+{
+    return ((HRTIM1->sCommonRegs.ISR & HRTIM_ISR_FLT4) != 0u)
+        || ((COMP1->CSR & COMP_CSR_VALUE) != 0u);
+}
+
+void hal_fault_clear(void)
+{
+    HRTIM1->sCommonRegs.ICR = HRTIM_ICR_FLT4C;
+}
 bool hal_pgood(void)
 {
     return (GPIOB->IDR & (1UL << PGOOD_PIN)) != 0UL;

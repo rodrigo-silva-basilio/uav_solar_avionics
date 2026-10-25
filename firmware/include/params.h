@@ -76,6 +76,16 @@
 #define I_OUT_GAIN              50.0f
 #define I_OUT_SCALE             (1.0f / (I_OUT_SHUNT_OHM * I_OUT_GAIN))
 
+/** Inductor NTC: lower leg of a divider under a 10 kOhm resistor (R17) to
+ *  3V3_A, 10 kOhm at 25 C. Beta from the divider design points in the board
+ *  guide, 1.65 V at 25 C and 0.22 V at 100 C, which a beta of 3950 K
+ *  reproduces (0.215 V); 3435 K would give 0.30 V. CONFIRM against the
+ *  datasheet of the NTC part in the BOM: the derating thresholds below are
+ *  only as good as this curve. */
+#define NTC_R_TOP_OHM           10000.0f
+#define NTC_R25_OHM             10000.0f
+#define NTC_BETA_K              3950.0f
+
 /** ADC reference and resolution. Both were implicit in the full-scale
  *  figures quoted above and in nothing else, which is how a value the
  *  conclusions depend on ends up in prose rather than in code. The G474 runs
