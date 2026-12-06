@@ -72,9 +72,9 @@ algorithm when the stimulus begins, because perturb and observe tracking
 drifts in the direction it had when the irradiance rises. Each case was
 therefore tested with eight start phases.
 
-Four defects that the automated tests then in place had not detected were
-also found in simulation (Section~\ref{sec:defects}), three in the firmware
-and one in the interface with the plant model. The first three arose from
+The simulation also exposed four defects that had passed the unit tests
+(Section~\ref{sec:defects}), three in the firmware and one in the interface
+with the plant model. The first three arose from
 the interaction between modules. The fourth was an omission. A function for
 clearing the latched fault was declared but empty and never called, and the
 unit tests could not detect it because they received the fault as an
