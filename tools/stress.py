@@ -1,10 +1,31 @@
-import cold_start as cs, random
+"""Stress the lower duty clamp with sensor noise and an irradiance drop.
 
+Uses the cold_start model, with Gaussian noise (in ADC LSB) added to the
+measured V_pv and V_bus that the clamp and the voltage loop see.
+V8: noise against clamp margin at 1000 W/m2. V9: a step from 1000 to
+100 W/m2 at 0.3 s.
+
+    python tools/stress.py
+"""
+import random
+
+try:
+    from tools import cold_start as cs
+except ImportError:   # run from inside tools/
+    import cold_start as cs
+
+# One ADC LSB referred to the input, through the params.h dividers.
 lsb_pv = (3.3/4096)/0.0476
 lsb_bus = (3.3/4096)/0.0833
 
 
 def run(margin, g0, g1=None, t_switch=None, noise_lsb=0.0, seconds=0.6, seed=0):
+    """Cold start at g0, optionally stepping to g1 at t_switch.
+
+    Returns (final capture, min i_L, max i_L), the extremes taken after the
+    first 50 ms. The control step is cold_start.Controller.step with noise
+    on the two voltage measurements. i_out is taken as exact.
+    """
     rnd = random.Random(seed)
     _, vmpp = cs.array_mpp(g0)
     v_pv = cs.open_circuit_voltage(g0)
@@ -37,21 +58,21 @@ def run(margin, g0, g1=None, t_switch=None, noise_lsb=0.0, seconds=0.6, seed=0):
 
 
 print("=" * 72)
-print("V8. RUIDO REALISTA, nao so quantizacao")
+print("V8. REALISTIC NOISE, not only quantisation")
 print("=" * 72)
-print(f"  {'ruido':>10}{'margem':>9}{'captura':>10}{'i_L min':>11}{'inversa':>10}")
+print(f"  {'noise':>10}{'margin':>9}{'capture':>10}{'i_L min':>11}{'reverse':>10}")
 print("  " + "-" * 50)
 for nl in (0.0, 1.0, 3.0, 10.0, 30.0):
     for m in (0.0, 0.002):
         c, imin, _ = run(m, 1000.0, noise_lsb=nl)
-        flag = "SIM" if imin < -0.1 else "nao"
+        flag = "YES" if imin < -0.1 else "no"
         print(f"  {nl:>7.0f}LSB{m:>12.4f}{100*c:>9.1f}%{imin:>10.2f} A{flag:>10}")
 
 print()
 print("=" * 72)
-print("V9. QUEDA BRUSCA DE IRRADIANCIA, 1000 -> 100 W/m2 a 0.3 s")
+print("V9. IRRADIANCE STEP, 1000 -> 100 W/m2 at 0.3 s")
 print("=" * 72)
-print(f"  {'margem':>9}{'captura final':>15}{'i_L min':>11}{'i_L max':>11}")
+print(f"  {'margin':>9}{'final capture':>15}{'i_L min':>11}{'i_L max':>11}")
 print("  " + "-" * 46)
 for m in (0.0, 0.001, 0.002, 0.005, 0.01):
     c, imin, imax = run(m, 1000.0, g1=100.0, t_switch=0.3, seconds=0.8)

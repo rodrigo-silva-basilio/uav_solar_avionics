@@ -1,18 +1,11 @@
-"""Check every firmware constant that was proposed rather than derived.
+"""Check the firmware constants that were chosen rather than derived.
 
-Why this exists
-    Two constants entered params.h as "starting points to be tuned later" and
-    were wrong. D_MIN_MARGIN at 0.01 commanded more current than the current
-    loop was allowed to permit and made the cold start fail at every operating
-    point. The NTC thresholds were guessed and turned out correct, but only by
-    luck, and the exercise of checking them surfaced an unhandled sensor
-    failure mode.
+For each one: the physical constraint that bounds it, the bound evaluated
+across the operating envelope, and the margin left by the chosen value.
+Values are read from params.h and supervisor.h. The script stops if one is
+missing.
 
-    Both were found by accident. This checks the rest on purpose.
-
-    Each constant below gets the same treatment: what physical constraint
-    bounds it, what the bound evaluates to across the envelope, and how much
-    room the chosen value leaves.
+    python tools/check_constants.py
 """
 from __future__ import annotations
 
@@ -20,24 +13,13 @@ import math
 import pathlib
 import sys
 
-# --- read from the headers, do not copy ------------------------------------
-# These were copied by hand until 15 August 2026, when FAULT_COOLDOWN_S was
-# raised to 0.5 s in params.h and this file went on reporting 0.1 for a day.
-# Every other constant was still correct only because none of them had
-# changed yet. Nothing below is a literal: if a name disappears from the
-# header this script stops, because an audit tool that cannot find what it
-# audits must not carry on with a default.
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
-# This file runs as a script, so sys.path[0] is tools/ and the repository
-# root is not on it (commit 2b2a638).
+# When run as a script, sys.path[0] is tools/. Add the repository root.
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 from src.utils.params_h import (PARAMS_H, SUPERVISOR_H,  # noqa: E402
                                 read_defines)
 
-# The shared parser, not a local regex. This file's own pattern rejected a
-# trailing comment on the same line, which would have made it stop on a
-# constant that was there.
 _H = dict(read_defines(PARAMS_H))
 _H.update(read_defines(SUPERVISOR_H))
 
@@ -69,22 +51,17 @@ HEALTHY     = _c("FAULT_HEALTHY_S")
 T_FAULT     = _c("T_FAULT_C")
 T_RESUME    = _c("T_DERATE_START_C")   # T_RESUME_C is defined as this
 
-# Not firmware constants: the 6S li-ion window, from guia_bateria_v2.
+# Not firmware constants: the 6S pack voltage window (report, chapter 4).
 VBUS_MIN, VBUS_MAX = 20.0, 25.2
 
-# --- bootstrap, from the board guide ---------------------------------------
+# --- bootstrap (UCC27211 driver, C6, ISC027N10NM6) -------------------------
 C_BOOT = 100e-9
 R_BOOT = 0.55                        # internal diode dynamic resistance
 QG = 58e-9                           # high-side gate charge
 V_BOOT = 12.0
 VGS_MIN = 8.0                        # UCC27211 undervoltage lockout, typical
 
-# --- array, single diode fitted to the C60 ---------------------------------
-# The cell model is fitted in pdu_shading, imported rather than restated.
-# N_IDEALITY and I_SAT are solver output, not datasheet numbers, so a frozen
-# copy of them cannot be seen to be stale: it would still look like a
-# plausible pair of constants long after the fit moved. These two lines were
-# also the counterexample to the claim above that nothing here is a literal.
+# --- array, single diode fitted to the C60 in pdu_shading ------------------
 from src.analysis.pdu_shading import (CELL_ISC, N_CELLS,  # noqa: E402
                                       cell_voltage)
 from src.hitl.pv_source import DV_DT_V_PER_C as DV_DT  # noqa: E402
@@ -93,10 +70,8 @@ from src.hitl.pv_source import DV_DT_V_PER_C as DV_DT  # noqa: E402
 def _string_voltage(current: float, iph: float, temp_c: float) -> float:
     """String voltage [V]: the pdu_shading cell model plus the thermal term.
 
-    cell_voltage() is isothermal by construction, so the temperature
-    coefficient is applied here and nowhere else. Do not inline the diode
-    equation again: N_IDEALITY and I_SAT are solver output, and a second
-    copy of the equation cannot be seen to disagree with the first.
+    Since cell_voltage() is isothermal, the temperature coefficient is added
+    here.
     """
     v_cell = cell_voltage(current, iph)
     if not math.isfinite(v_cell):
@@ -131,7 +106,6 @@ def rule(title: str) -> None:
     print("=" * 74)
 
 
-# ---------------------------------------------------------------------------
 def check_d_max() -> None:
     rule(f"1. D_MAX = {D_MAX:.2f}: what actually bounds it?")
 
@@ -144,13 +118,17 @@ def check_d_max() -> None:
     print()
     print(f"    {'D':>6}{'low-side':>12}{'less dead time':>17}{'charge':>10}")
     print("    " + "-" * 45)
+    d_full = 0.0
     for d in (0.80, 0.90, 0.95, 0.97, 0.98):
         t_low = (1 - d) / F_SW
         t_eff = t_low - 2 * DEAD_TIME
         charge = 1 - math.exp(-t_eff / tau) if t_eff > 0 else 0.0
+        if charge >= 0.99:
+            d_full = d
         print(f"    {d:>6.2f}{t_low*1e9:>10.0f} ns{t_eff*1e9:>14.0f} ns"
               f"{100*charge:>9.1f}%")
-    print("    -> the bootstrap is not the limit: it charges fully up to D = 0.98")
+    print(f"    -> the bootstrap is not the limit: it charges fully up to"
+          f" D = {d_full:.2f}")
 
     print()
     print("  Constraint B: the duty the mission requires.")
@@ -229,7 +207,7 @@ def check_absent_detection() -> None:
         looks = voc(g) < V_PV_ABSENT and i < I_PV_ABSENT
         print(f"    {g:>11.1f} W/m2{voc(g):>12.1f}V{i:>11.3f}A"
               f"{('YES' if looks else 'no'):>16}")
-    print(f"    night, VIN via diode{23.0:>18.1f}V{0.0:>11.3f}A{'YES':>16}")
+    print(f"    night, VIN via diode{23.0:>8.1f}V{0.0:>11.3f}A{'YES':>16}")
 
     lo, hi = 0.01, 100.0
     for _ in range(80):
@@ -275,24 +253,26 @@ def check_supervisor_timing() -> None:
     print("  that the consequences are acceptable.")
     print()
     ticks = COOLDOWN * SUP_HZ
-    # The trip enters FAULT; the cooldown elapses on its last call, which
-    # also clears the latch; one call judges and enters STOP; PRECHARGE and
-    # RUNNING follow on the next two. Checked against test_supervisor.
-    cycle = (math.ceil(ticks) + 3) / SUP_HZ
+    # Fault to fault, counted in supervisor.c: the cooldown calls (the last
+    # one requests the clear), then STOP, PRECHARGE and RUNNING on one call
+    # each, and a fault that returns at once is seen on the next.
+    cycle = (math.ceil(ticks) + 4) / SUP_HZ
     print(f"    interval resolution               = {1000/SUP_HZ:.0f} ms")
     print(f"    panel-absent detection            = {ABSENT_HOLD*SUP_HZ:.0f}"
           f" calls")
     print(f"    fault cooldown                    = {ticks:.1f} calls")
     print(f"    trip-to-running cycle             = {cycle:.1f} s")
+    # The last episode latches on the call after its cooldown and is shorter
+    # than a full cycle.
+    latch_s = ((MAX_RETRIES - 1) * cycle
+               + (math.ceil(ticks) + 1) / SUP_HZ)
     print(f"    latch, fault recurring at once    ="
-          f" {MAX_RETRIES:.0f} episodes, ~{MAX_RETRIES*cycle:.1f} s")
+          f" {MAX_RETRIES:.0f} episodes, {latch_s:.1f} s")
     print(f"    budget cleared after clean run of = {HEALTHY:.0f} s,"
           f" {HEALTHY/cycle:.0f}x the cycle")
     print()
-    # A cooldown of one tick is quantised by its own whole interval: the real
-    # wait lands anywhere between one and two supervisor periods depending on
-    # phase, and the retry budget is spent before a persistent fault can be
-    # told apart from a transient one.
+    # With a cooldown of about one supervisor period, the actual wait varies
+    # by a whole period with the phase of the trip.
     if ticks < 2.0:
         print(f"    [!] the cooldown is {ticks:.1f} supervisor calls.")
         print(f"        The {1000/SUP_HZ:.0f} ms resolution dominates the"
