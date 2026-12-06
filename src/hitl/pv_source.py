@@ -1,37 +1,19 @@
-"""The array as a non-linear source, for the hardware-in-the-loop plant.
-
-The converter model needs current as a function of terminal voltage, not a
-fixed supply. That difference is the whole point: a fixed supply has no
-maximum power point, so a tracker run against one measures nothing.
-
-The cell model is the one already fitted to the SunPower C60 datasheet in
-pdu_shading, imported rather than restated. Series resistance is absent
-there, which the fitted ideality factor of 1.51 absorbs: it is high for a
-back-contact cell and that is the tell. Fill factor and both datasheet points
-come out right, so the peak sits where it should, but the curve between the
-short-circuit and maximum power regions is softer than reality. It matters
-for how a tracker crosses that region and not for where it lands.
-"""
+"""Uniform array as a non-linear current source for the HITL plant."""
 from __future__ import annotations
 
 import math
 
 from src.analysis.pdu_shading import (CELL_ISC, I_SAT, N_CELLS, N_IDEALITY, VT,
-                        cell_voltage)
+                                      cell_voltage)
 
-# Temperature coefficients, per cell, from the C60 datasheet.
+# Voltage temperature coefficient per cell, from the C60 datasheet.
 DV_DT_V_PER_C = -1.8e-3
 STC_TEMP_C = 25.0
 STC_IRRADIANCE = 1000.0
 
 
 class PvArray:
-    """N cells in series under uniform irradiance.
-
-    Irradiance and temperature are attributes rather than call arguments so a
-    scenario can move them between control cycles, which is what the cloud
-    edge and low irradiance cases need.
-    """
+    """N cells in series under uniform irradiance."""
 
     def __init__(self, n_cells: int = N_CELLS,
                  irradiance: float = STC_IRRADIANCE,
@@ -42,47 +24,24 @@ class PvArray:
 
     @property
     def _v_shift(self) -> float:
-        """Per-cell voltage offset from temperature [V].
-
-        Applied on both the current and voltage paths through one property,
-        because an earlier version corrected only one of them: the curve then
-        did not close on itself, and the reference peak the tracker is scored
-        against disagreed with the plant it was tracking.
-        """
+        """Per-cell voltage offset from temperature [V]."""
         return DV_DT_V_PER_C * (self.temperature_c - STC_TEMP_C)
 
     @property
     def photocurrent(self) -> float:
-        """Short-circuit current at present conditions [A].
-
-        Linear in irradiance. The temperature coefficient of Isc is a few
-        hundredths of a per cent per degree and is left out.
-        """
+        """Short-circuit current at present conditions [A]."""
         return CELL_ISC * self.irradiance / STC_IRRADIANCE
 
     def current(self, v_terminal: float) -> float:
-        """Array current [A] at a terminal voltage [V].
-
-        Inverts the single-diode equation for current rather than voltage,
-        since the plant integrates with voltage as the state.
-        """
+        """Array current [A] at a terminal voltage [V]."""
         iph = self.photocurrent
         if iph <= 0.0:
             return 0.0
 
         v_cell = v_terminal / self.n_cells - self._v_shift
 
-        # Past open circuit the diode conducts hard and the current runs away
-        # exponentially. The plant transiently visits voltages the array
-        # cannot hold, so this is bounded: an earlier version clamped where
-        # the exponential overflows in double precision, which is far past
-        # where the answer stops meaning anything and left the function
-        # non-monotonic, jumping from -5e19 at 200 V to -1e3 at 300 V.
-        #
-        # Ten times the short-circuit current is well beyond anything the
-        # converter can reach and keeps the curve monotonic, which is what an
-        # integrator crossing the region needs. It is a numerical guard, not
-        # a model of forward conduction, which this does not describe.
+        # Past open circuit the diode current grows exponentially and the plant
+        # can transiently overshoot there.
         floor = -10.0 * iph
         arg = v_cell / (N_IDEALITY * VT)
         if arg > 30.0:
@@ -98,12 +57,7 @@ class PvArray:
         return self.n_cells * (cell_voltage(i_terminal, iph) + self._v_shift)
 
     def maximum_power(self, n_points: int = 20000) -> tuple[float, float]:
-        """Peak power [W] and the voltage it occurs at [V].
-
-        Swept rather than solved. This is the reference the tracker is scored
-        against, so a closed form that quietly disagreed with the curve the
-        plant actually presents would defeat the purpose.
-        """
+        """Peak power [W] and the voltage it occurs at [V]."""
         iph = self.photocurrent
         if iph <= 0.0:
             return 0.0, 0.0
