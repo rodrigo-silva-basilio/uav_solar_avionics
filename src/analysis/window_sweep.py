@@ -1,21 +1,12 @@
-"""Mission-window and inter-annual sweep of the persistence verdict.
+"""Sweep the persistence verdict over start day and over year.
 
-Why this exists
-    The committed baseline is a single 7-day window (day 258) of a single
-    year (2020). Within that window the verdict is decided by three overcast
-    days in the middle, so it rests on one sample of one realisation. This
-    module asks whether that sample is representative, along two axes that
-    the one-at-a-time sensitivity sweep cannot reach.
+The baseline is one 7-day window (day 258) of one year (2020), and its verdict
+is decided by three overcast days. Start day is a choice of when to fly. Year
+is the weather, and the year-to-year spread is the nearest thing available to
+a confidence interval on the verdict.
 
-    Start day is a decision: choosing when to fly. Year is not, it is the
-    weather one happens to get, so its spread is the closest thing available
-    to a confidence interval on the verdict.
-
-Caveat on day indexing
-    Day index is a zero-based offset into the hourly series, so in a leap
-    year a given index lands one calendar day earlier than in a common year.
-    Over a fire season the drift is immaterial; it is recorded here so the
-    numbers are not read as exact calendar dates.
+Day indices are zero-based offsets into the hourly series. In a leap year a
+given index falls one calendar day earlier than in a common year.
 """
 
 from __future__ import annotations
@@ -42,25 +33,50 @@ def _overridden(**overrides):
             setattr(params, key, value)
 
 
-# eta_camber tracks the diffuse fraction, which is most of what separates a
-# clear year from a cloudy one: 26 per cent diffuse in 2016 against 56 in 2020.
-# Diffuse light is isotropic and reaches every cell row alike, so it carries no
-# chordwise penalty. Holding the factor at the baseline year would understate
-# the loss in exactly the years that clear the load floor. From camber_factor.
+# ETA_CAMBER at the mission window, per year, from camber_factor. It follows
+# the diffuse fraction (26 % in 2016, 56 % in 2020), and the 2020 value would
+# understate the loss in the clear years.
 ETA_CAMBER_BY_YEAR = {
-    2016: 0.9262,
-    2017: 0.9312,
-    2018: 0.9276,
-    2019: 0.9605,
-    2020: 0.9584,
+    2016: 0.9291,
+    2017: 0.9345,
+    2018: 0.9295,
+    2019: 0.9594,
+    2020: 0.9601,
 }
+
+
+# Camber factor at the two ends of the section uncertainty (2 % and 8 %
+# camber, x/c 0.07 to 0.93), each under that year's beam/diffuse split. From
+# the camber_tracking generator, whose 5 % case reproduces ETA_CAMBER_BY_YEAR
+# to 1e-4. Kept per year so that the weather is not counted twice.
+ETA_CAMBER_SECTION_2PCT = {
+    2016: 0.9584, 2017: 0.9620, 2018: 0.9588, 2019: 0.9769, 2020: 0.9771,
+}
+ETA_CAMBER_SECTION_8PCT = {
+    2016: 0.8982, 2017: 0.9053, 2018: 0.8986, 2019: 0.9407, 2020: 0.9419,
+}
+
+
+def eta_camber_for(year: int, start_day: int, n_days: int) -> float:
+    """Chordwise camber factor for one window of one year.
+
+    Since sun elevation and diffuse fraction move with the season, the
+    factor depends on the start day too. ETA_CAMBER_BY_YEAR is this at day 258.
+    """
+    import os
+    from src.analysis import camber_factor
+    path = os.path.join(
+        "data", f"pvgis_{params.LATITUDE:.4f}_{params.LONGITUDE:.4f}_{year}"
+        f"_{params.PVGIS_RADDATABASE}.json")
+    eta, _, _ = camber_factor.window_factor(
+        camber_factor.load_hourly(path), start_day, n_days)
+    return eta
 
 
 def fetch_year(year: int) -> tuple[list[float], list[float]]:
     """Hourly GHI and air temperature for one calendar year.
 
-    The on-disk cache is keyed by year, so each year is fetched once and
-    reused. Overriding the parameters is what selects the cache entry.
+    The PVGIS cache is keyed by year. Overriding the parameters selects it.
     """
     with _overridden(PVGIS_START_YEAR=year, PVGIS_END_YEAR=year):
         return fetch_ghi_series(), fetch_temp_series()
@@ -83,9 +99,7 @@ def run_window(ghi, temp, start_day: int, n_days: int) -> dict:
 
 
 def _cause(r: dict) -> str:
-    """Why a window fails. The two conditions detect different failures:
-    unmet energy is a property of the window-year pair; drain is a property
-    of where the seven-day slice happens to start."""
+    """Why a window fails: an energy deficit, or only a net SoC drain."""
     if r["persistent"]:
         return "-"
     if r["unmet_positive"]:
@@ -132,12 +146,14 @@ def main() -> None:
     print("=" * 63)
 
     ghi, temp = fetch_year(params.PVGIS_START_YEAR)
-    day_rows = [(f"day {d}", run_window(ghi, temp, d, n)) for d in args.days]
-    # One year only, so season and weather are not separated here. The drop
-    # from 63.8 W at day 243 to 36.7 at day 258 is far steeper than the
-    # fortnight of declination can explain: most of it is the weather that
-    # particular week. Read this table as a decision aid, not as a seasonal
-    # curve; the year table below is what carries the spread.
+    day_rows = []
+    for d in args.days:
+        with _overridden(ETA_CAMBER=eta_camber_for(
+                params.PVGIS_START_YEAR, d, n)):
+            day_rows.append((f"day {d}", run_window(ghi, temp, d, n)))
+    # With one year only, season and weather are mixed. The drop from 62.2 W
+    # at day 243 to 36.8 W at day 258 is mostly that week's weather and only
+    # partly the fortnight of declination.
     _print_table(f"START DAY (a decision), year {params.PVGIS_START_YEAR} "
                  f"only -- season and weather not separated",
                  day_rows)
@@ -153,7 +169,7 @@ def main() -> None:
             print(f"  ({year} unavailable: {exc})")
             continue
         with _overridden(
-            ETA_CAMBER=ETA_CAMBER_BY_YEAR.get(year, params.ETA_CAMBER)
+            ETA_CAMBER=eta_camber_for(year, params.SIM_START_DAY, n)
         ):
             year_rows.append(
                 (str(year), run_window(g, t, params.SIM_START_DAY, n)))

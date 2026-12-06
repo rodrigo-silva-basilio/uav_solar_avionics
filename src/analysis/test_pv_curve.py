@@ -1,19 +1,14 @@
-"""Check the vectorised P-V sweep against the scalar statement of the model.
+"""Check the vectorised P-V sweep against the scalar form of the same model.
 
-pv_curve is vectorised over the current sweep for speed; string_voltage is the
-same model written one cell at a time. The two have to agree, and this is what
-stops them drifting apart when the cell model changes.
-
-Grid resolution has to match. At equal n_points the two agree to floating-point
-precision; at different n_points they differ by ordinary sampling error, which
-is not a defect but is easy to mistake for one.
+The two agree to rounding only at equal n_points. At different grids they
+differ by ordinary sampling error.
 """
 from __future__ import annotations
 
 import numpy as np
 
-from src.analysis.pdu_shading import (CELL_ISC, N_CELLS, make_groups, pv_curve,
-                         string_voltage)
+from src.analysis.pdu_shading import (CELL_ISC, CELL_VOC, N_CELLS, V_BYPASS,
+                                      make_groups, pv_curve, string_voltage)
 
 N_POINTS = 2000
 TOL = 1e-12
@@ -22,7 +17,7 @@ GROUPINGS = (2, 3, 6)
 
 def pv_curve_scalar(cell_g: np.ndarray, groups: list[slice],
                     n_points: int = N_POINTS) -> tuple[np.ndarray, np.ndarray]:
-    """The pre-vectorisation sweep, kept here as the reference."""
+    """Reference sweep built from string_voltage, one current at a time."""
     i_max = cell_g.max() * CELL_ISC
     currents = np.linspace(1e-4, i_max * 0.9999, n_points)
     voltages = np.array([string_voltage(i, cell_g, groups) for i in currents])
@@ -58,12 +53,14 @@ def test_bypass_costs_a_diode_drop() -> None:
     """A fully shaded group should sit at the diode drop, not at breakdown."""
     cell_g = np.repeat([1.0, 0.0, 1.0], 28)
     voltages, _ = pv_curve(cell_g, make_groups(3))
-    assert voltages.max() < 2 * 28 * 0.684
+    # Near open circuit: two lit groups at Voc, one bypassed.
+    expected = 2 * 28 * CELL_VOC - V_BYPASS
+    assert abs(voltages.max() - expected) < 1e-3
 
 
 if __name__ == "__main__":
     worst = 0.0
-    for name, g in cases().items():
+    for g in cases().values():
         for n in GROUPINGS:
             grp = make_groups(n)
             _, a = pv_curve_scalar(g, grp)

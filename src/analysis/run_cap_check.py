@@ -1,18 +1,14 @@
-"""Command-line entry point for the differential harvest-cap check.
+"""Command-line entry point for the harvest-cap check (cap_check).
 
-Rebuilds the same v1 run as main (fetch_ghi_series -> pvgis_daily_profiles ->
-simulate_persistence) and compares it against a run with a ceiling imposed on
-harvested power, reporting the difference.
+Builds the same v1 run as main and compares it with a run under a ceiling on
+harvested power.
 
 Usage:
     python -m src.analysis.run_cap_check --p-cap 336
     python -m src.analysis.run_cap_check --p-cap 336 --margin-eps 0.005
 
---p-cap is in watts at the harvest node, that is array output through the
-MPPT. It has no default on purpose: the ceiling defines the experiment and
-belongs in the command that ran it, not in a constant nobody reads. The Level
-1 figure is internal guidance rather than a reportable verdict; the report
-uses the characterised Level 1.5 figure.
+--p-cap is in watts at the harvest node (array output after the MPPT). It has
+no default, so that the value used is always on the command line.
 """
 from __future__ import annotations
 
@@ -55,4 +51,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-     main()
+    main()

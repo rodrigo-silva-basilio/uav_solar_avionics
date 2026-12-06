@@ -1,18 +1,17 @@
+"""Energy balance of the aircraft: one day (v0) and several days (v1)."""
 from collections.abc import Callable, Sequence
 
 from config import params
-from src.model.battery import battery_step
+from src.model.battery import battery_step, ocv_from_soc
 from src.model.panel import clear_sky_power, power_from_irradiance
 
 GenerationFn = Callable[[float], float]
 
-# --- module constants -------------------------------------------------
-
-# Boundary between a window that holds and one that erodes reserve. This is
-# part of the definition of the verdict, not a property of the aircraft, which
-# is why it lives here and not in params: sweeping it would only show that
-# moving the definition of success changes how many successes there are.
+# Largest acceptable fall in mean closing SoC between the two halves of a
+# window. It belongs to the definition of persistence, not to the aircraft,
+# and is therefore kept here and not in params.
 DRAIN_LIMIT = 0.015
+
 
 def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
     step = params.STEP_H
@@ -27,8 +26,8 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
     generated_wh = consumed_wh = 0.0
     min_soc = soc
     floor_hit = False
-    floor_steps = 0          # steps where the floor clamp engaged (duration)
-    unmet_wh = 0.0           # load energy unsupplied while pinned at the floor
+    floor_time_h = 0.0  # time pinned at the floor, fractional steps
+    unmet_wh = 0.0      # load energy not supplied while at the floor
 
     for i in range(n_steps + 1):
         t = i * step
@@ -43,13 +42,20 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
         if i < n_steps:
             generated_wh += p_pv * step
             consumed_wh += p_load * step
+            soc_prev = soc
             soc, hit = battery_step(soc, p_pv - p_load, step)
             floor_hit = floor_hit or hit
             if hit:
-                # While clamped the battery cannot deliver the deficit power;
-                # that unmet load is the physical energy shortfall of the run.
-                floor_steps += 1
-                unmet_wh += max(0.0, p_load - p_pv) * step
+                # Only the part of the deficit the pack could not deliver
+                # before reaching the floor is unmet. Stored energy uses the
+                # same linearisation as battery_step (OCV at step start).
+                deficit_wh = max(0.0, p_load - p_pv) * step
+                stored_wh = max(0.0, soc_prev - params.MIN_SOC) * (
+                    params.BATTERY_CAPACITY_AH * ocv_from_soc(soc_prev))
+                step_unmet = max(0.0, deficit_wh - stored_wh)
+                unmet_wh += step_unmet
+                if deficit_wh > 0.0:
+                    floor_time_h += step * step_unmet / deficit_wh
             min_soc = min(min_soc, soc)
 
     return {
@@ -62,7 +68,7 @@ def _run_day(generation_fn: GenerationFn, initial_soc: float) -> dict:
         "final_soc": soc,
         "min_soc": min_soc,
         "floor_hit": floor_hit,
-        "hours_at_floor": floor_steps * step,
+        "hours_at_floor": floor_time_h,
         "unmet_wh": unmet_wh,
     }
 
@@ -107,7 +113,7 @@ def simulate_persistence(
     per_day: list[dict] = []
     floor_hit = False
 
-    # Continuous timeline across all days, for the multi-day SoC plot.
+    # Continuous timeline across all days, for the multi-day plot.
     days_axis: list[float] = []
     soc_timeline: list[float] = []
     pv_timeline: list[float] = []
@@ -126,10 +132,10 @@ def simulate_persistence(
                 "unmet_wh": day["unmet_wh"],
             }
         )
-        # Offset each day's hour-of-day into a running day-fraction axis; drop
-        # the duplicated midnight sample (t=24) except on the final day.
+        # Drop the t = 24 h sample except on the last day. It duplicates the
+        # next day's midnight.
         last = day_idx == len(profiles) - 1
-        pts = zip(day["times"], day["soc"], day["pv_power"])
+        pts = zip(day["times"], day["soc"], day["pv_power"], strict=True)
         for t, soc_t, pv_t in pts:
             if t >= params.DAY_HOURS and not last:
                 continue
@@ -142,10 +148,10 @@ def simulate_persistence(
     )
     hours_at_floor = sum(d["hours_at_floor"] for d in per_day)
     unmet_wh = sum(d["unmet_wh"] for d in per_day)
+    # Drain: mean closing SoC of the first half minus that of the second.
+    # Undefined for a one-day window.
     closing = [d["final_soc"] for d in per_day]
     half = len(closing) // 2
-    # A trend needs two halves. With one day, --n-days 1 on the command
-    # line, the first half is empty and the division used to raise.
     drain = (sum(closing[:half]) / half
              - sum(closing[half:]) / (len(closing) - half)) if half else 0.0
 
@@ -161,16 +167,10 @@ def simulate_persistence(
         "soc_timeline": soc_timeline,
         "pv_timeline": pv_timeline,
         "drain": drain,
-        # Two distinct failure modes, and only one of them is a
-        # property of the window-year pair. unmet_wh > 0 is physical:
-        # load the battery could not supply. drain is a trend statistic
-        # over the daily closing SoC, and a +/-3 day slide of the window
-        # start flips it while leaving unmet untouched (measured, 56
-        # windows, 31 August). It is also undefined once the floor
-        # clamp engages: the clamp destroys the trajectory the
-        # statistic describes, and 2016 day 183 shows drain at -0.12
-        # with 5.8 hours of unserved load. Gate it on unmet == 0 so it
-        # is only ever read where it means something.
+        # Two failure modes. Unmet energy is load the battery could not
+        # supply. Drain is a trend in closing SoC. It is sensitive to where
+        # the window starts and meaningless once the floor clamp has acted,
+        # hence it is only used when unmet energy is zero.
         "unmet_wh_positive": unmet_wh > 0.0,
         "drain_exceeded": unmet_wh <= 0.0 and drain > DRAIN_LIMIT,
         "persistent": unmet_wh <= 0.0 and drain <= DRAIN_LIMIT,
@@ -183,29 +183,27 @@ def pvgis_daily_profiles(
     start_day: int,
     n_days: int,
 ) -> list[GenerationFn]:
-    """Slice hourly GHI and T2m series into per-day generation functions (v1).
+    """Slice hourly GHI and air temperature into per-day generation functions.
 
-    Each returned function maps hour-of-day [0, 24) to array power (W), holding
-    the hourly PVGIS value across the sub-hourly integration step. start_day is
-    the zero-based day-of-year index into the series. ghi_series and
-    temp_series must be aligned index-for-index (both come from the same
-    PVGIS payload via src.utils.pvgis).
+    Each function maps hour of day [0, 24) to array power (W), holding the
+    hourly PVGIS value over the hour. Since PVGIS hours are UTC, days run
+    from UTC midnight. start_day is a zero-based day index into the series. Both
+    series must come from the same PVGIS payload so that they line up.
     """
+    available = min(len(ghi_series), len(temp_series))
     needed = (start_day + n_days) * 24
-    if start_day < 0 or needed > min(len(ghi_series), len(temp_series)):
-        # Past the end the slices come back short, and the failure surfaced
-        # as an IndexError from inside the integrator, hours into the day.
+    if start_day < 0 or needed > available:
         raise ValueError(
             f"days {start_day} to {start_day + n_days - 1} need {needed} "
-            f"hourly samples; the series has {len(ghi_series)}")
+            f"hourly samples; the series has {available}")
     profiles: list[GenerationFn] = []
     for day in range(n_days):
         base = (start_day + day) * 24
         day_ghi = ghi_series[base : base + 24]
         day_temp = temp_series[base : base + 24]
 
-        # Bind day_ghi/day_temp per iteration; a bare closure would capture
-        # the loop variable and make every profile read the last day.
+        # A factory binds this day's slices. A bare closure would see the
+        # last day's values.
         def make_profile(hourly: Sequence[float], hourly_temp: Sequence[float]) -> GenerationFn:
             def generation_fn(t: float) -> float:
                 idx = int(t) % 24

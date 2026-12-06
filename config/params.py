@@ -1,152 +1,121 @@
-# --- Time / integration ---
+"""Parameters of the energy model. All analysis scripts import from here."""
+
+# --- Time and integration ---
 DAY_HOURS: float = 24.0
-STEP_H: float = 0.25  # integration step (15 min)
+STEP_H: float = 0.25  # integration step, 15 min
 
-# --- PV array (shared v0/v1) ---
-# --- Converter efficiency (split) ---
-# The legacy lumped 0.95 came from an SPV1020 reference and fused two
-# effects with different magnitudes, different measurement paths and
-# different owners. Decomposing it must not move the baseline: no new
-# measurement justifies a change, so both nominals are chosen inside their
-# evidence bands and their product reproduces 0.95 to 0.06 %.
+# --- Converter efficiency ---
+# The lumped 0.95 of the SPV1020 reference is split into two factors that
+# are measured in different ways. Their product, 0.9506, keeps the baseline.
 #
-# Static conversion loss of the synchronous buck. Bench-measurable.
-# Budget impact over the window is small, order +/-135 Wh.
+# Static conversion loss of the synchronous buck, measurable on the bench.
+# The loss inventory (Qoss, Qrr, Qg, dead time, capacitor ESR, copper, core),
+# weighted by the base window's power profile, gives 0.972 to 0.980 with the
+# auxiliary supply. 0.97 is the conservative edge. Going from 0.95 to 0.98
+# moves unmet energy over the window by 115 Wh.
 ETA_CONVERSION: float = 0.97
-# Dynamic tracking efficiency: how well the algorithm holds the maximum
-# power point while irradiance changes. HITL-measurable, and the largest
-# lever this column can actually measure. Upper end of the literature
-# ladder for uniform irradiance (Ishaque 2014, P&O 98.3 %). Partial
-# shading of the string would be far worse and is a separate mission risk.
+# Dynamic tracking efficiency of the MPPT under changing irradiance,
+# measurable in HITL. Upper end of the published range for uniform
+# irradiance (Ishaque 2014, P&O 98.3 %). Partial shading is not covered.
 ETA_TRACKING: float = 0.98
-# Product, kept for v0 and any legacy caller.
-MPPT_EFFICIENCY: float = ETA_CONVERSION * ETA_TRACKING
+MPPT_EFFICIENCY: float = ETA_CONVERSION * ETA_TRACKING  # used by v0
 
-# --- PV generation, v0 (clear-sky half-sine proxy) ---
-PV_PEAK_POWER_W: float = 275.0  # array peak (AtlantikSolar ref., 45N, solstice)
+# --- PV generation, v0 (clear-sky half-sine) ---
+PV_PEAK_POWER_W: float = 275.0  # AtlantikSolar reference, 45 N, solstice
 SUNRISE_H: float = 6.0
 SUNSET_H: float = 19.5
 
-# --- Load (v0/v1: constant sink) ---
-# Cruise load, level flight in calm air. Sourced from ETH AtlantikSolar
-# reference platform (5.6 m span, 6.9 kg): ~40-46 W at 8.3-9 m/s, ~45 W
-# typical. PROVISIONAL: excludes climb (~450 W peaks) and wind penalty;
-# a level-flight floor, so the model is optimistic on load. To be replaced
-# by Joao's mission-model output once available.
+# --- Load (constant sink) ---
+# Level flight in calm air on the AtlantikSolar reference platform (5.6 m
+# span, 6.9 kg): about 40 to 46 W at 8.3 to 9 m/s. Climb (peaks near 450 W)
+# and wind are excluded, which makes this a floor. The trajectory study
+# (J. Abecasis) would refine it with a mission profile.
 LOAD_POWER_W: float = 45.0
 
-# --- Battery (6S12P, 72x Panasonic NCR18650B) ---
-# Charge is the source of truth for the Coulomb-count ODE (dSoC/dt = -I_bat / Q).
-# Rated cell capacity (3.2 Ah) used deliberately over typical (3.35 Ah): a
-# feasibility study must not rest on best-case cell performance.
-BATTERY_CAPACITY_AH: float = 38.4   # 12P * 3.2 Ah (rated)
-BATTERY_NOMINAL_V: float = 21.6     # 6S * 3.6 V (nameplate only, NOT for ODE)
-BATTERY_CAPACITY_WH: float = BATTERY_CAPACITY_AH * BATTERY_NOMINAL_V  # ~829 Wh
+# --- Battery: 6S12P, 72 x Panasonic NCR18650B ---
+# The Coulomb count integrates charge, dSoC/dt = I_bat / Q. Rated cell
+# capacity (3.2 Ah) is used. The typical value is 3.35 Ah.
+BATTERY_CAPACITY_AH: float = 38.4  # 12P x 3.2 Ah
+BATTERY_NOMINAL_V: float = 21.6    # 6S x 3.6 V, nameplate only, not in the ODE
+BATTERY_CAPACITY_WH: float = BATTERY_CAPACITY_AH * BATTERY_NOMINAL_V  # 829 Wh
 INITIAL_SOC: float = 0.50
-MIN_SOC: float = 0.20   # Li-ion DoD floor
+MIN_SOC: float = 0.20  # depth-of-discharge floor
 MAX_SOC: float = 1.0
 
-# --- PV cell: SunPower C60, bin H (datasheet #001-66352 Rev A4) ---
-# Reference cell (D6). Area verified by reproducing datasheet efficiency
-# across bins G-J to <0.2 pp (pseudo-square 125x125 mm, d=160 mm wafer).
+# --- PV cell: SunPower C60, bin H (datasheet 001-66352 Rev A4) ---
+# Area checked by reproducing the datasheet efficiency of bins G to J to
+# within 0.2 pp (125 x 125 mm pseudo-square, 160 mm wafer).
 CELL_AREA_M2: float = 0.015333
 CELL_VMP_V: float = 0.577
 CELL_VOC_V: float = 0.684
 CELL_ISC_A: float = 6.26          # series string: independent of N_CELLS
 CELL_PMP_W: float = 3.38
-CELL_EFF_STC: float = 0.2204      # Pmp / (area * 1000). NOT a round 0.22
-CELL_TC_V_PER_C: float = -1.8e-3  # per cell, V/degC
-CELL_TC_P_PER_C: float = -0.0032  # relative power, per degC
+CELL_EFF_STC: float = 0.2204      # Pmp / (area x 1000 W/m2)
+CELL_TC_V_PER_C: float = -1.8e-3  # V/degC per cell
+CELL_TC_P_PER_C: float = -0.0032  # relative power per degC
 
-# --- Array (D6: decision, not assumption) ---
-# 84 = 2 wings x 42 (6x7). Vmp,STC 48.5 V (consistent with the 48 V nominal
-# bus decision), Voc(-20 C) = 64.3 V: 15.7 V margin to INA240 (80 V), 35.7 V
-# to the 100 V MOSFET. Electrical design holds for any N <= 96.
+# --- Array ---
+# 84 cells = 2 wings x 42 (6 x 7). Vmp at STC is 48.5 V, matching the 48 V
+# converter input. Voc at -20 degC is 64.3 V, which leaves 15.7 V to the
+# INA240 (80 V) and 35.7 V to the 100 V MOSFET. The electrical design holds
+# up to 96 cells.
 N_CELLS: int = 84
-ARRAY_CELL_AREA_M2: float = N_CELLS * CELL_AREA_M2   # 1.288 m2
-# The earlier note here read "86 % of 1.5 m2 wing". Both halves were
-# unsourced: no wing area is defined anywhere in this file, nothing in the
-# model reads one, and the percentage was therefore an orphan claim
-# propping up the single most sensitive axis of the whole energy model.
-#
-# Sourced 20 August against the primary reference. The airframe is the
-# AtlantikSolar wing. Oettershagen, "High-Fidelity Solar Power Income
-# Modeling for Solar-Electric UAVs" (ETH Zurich, arXiv:1703.07385),
-# Table 1, gives the six solar module areas of the AS-2:
-#
-#     A[1,3,4,6] = 0.184 m2  (x4)
-#     A[2,5]     = 0.307 m2  (x2)   ->  1.350 m2
-#
-# which closes with 88 cells x 0.015333 = 1.349 m2. The same report names
-# the cells as SunPower E60 (section 2.2, and the SunPower 2013 datasheet
-# in its bibliography); Parada 2016 section 1.4 calls them C60 and is
-# wrong, though both are the same 125 mm pseudo-square family.
-#
-# This array is 1.288 m2, i.e. 95.4 % of an area demonstrated over an
-# 81.5-hour continuous flight on that wing. The packing premise is
-# therefore conservative against flown hardware, not optimistic.
-#
-# Sensitivity, measured 20 August: dropping the array to 1.125 m2 -- the
-# 75 % that Saloio et al. 2023 assume -- costs 471 Wh over the window and
-# turns 2016 and 2017 from persisting to not. That is twice the largest
-# declared model uncertainty, so the number matters even though the
-# premise now looks safe.
-ETA_MISMATCH_WIRING: float = 0.97  # engineering allowance, declared, not measured.
-                                   # Replaces PACKING_EFFICIENCY, which conflated
-                                   # geometry, cell temperature and MPPT (derived
-                                   # from an STC-vs-solstice power ratio).
+ARRAY_CELL_AREA_M2: float = N_CELLS * CELL_AREA_M2  # 1.288 m2
+# The AtlantikSolar AS-2 wing carries 1.350 m2 of solar modules (Oettershagen,
+# arXiv:1703.07385, Table 1: 4 x 0.184 + 2 x 0.307 m2), i.e. 88 cells of this
+# size, and flew 81 h without landing. This array is 95.4 % of that area. The
+# same report lists the cells as SunPower E60, from the same 125 mm family.
+# Reducing the array to 1.125 m2 (75 %, as in Saloio et al. 2023) costs
+# 469 Wh over the window.
 
-ETA_CAMBER: float = 0.9584  # baseline 2020; see camber_factor.py.
-                            # NOT year-independent: the diffuse fraction runs
-                            # 26 % in clear years to 56 % in cloudy ones, and
-                            # the penalty falls away with diffuse light, so
-                            # window_sweep overrides this per year.
+# Mismatch and wiring allowance, assumed and not measured.
+ETA_MISMATCH_WIRING: float = 0.97
+
+# Chordwise camber factor for 2020, day 258 (src/analysis/camber_factor.py).
+# It falls with the beam fraction (diffuse is 26 % of irradiance in clear
+# years and 56 % in cloudy ones). window_sweep therefore sets it per year and
+# window.
+ETA_CAMBER: float = 0.9601
 
 # --- Cell temperature (NOCT model) ---
-# The actual fix: cell temperature was previously unmodeled, hidden inside
-# the 0.83 fudge. NOCT 45 C is module-typical.
-#
-# Known to be pessimistic, and by how much. NOCT is defined at 1 m/s wind;
-# this wing cruises at 8 to 10 m/s, and forced convection is exactly what
-# the definition excludes. At 1000 W/m2 this model gives a 31.2 K rise,
-# while AtlantikSolar measured about 12 K in flight at cruise speed near
-# peak insolation on a comparable wing-mounted array (Oettershagen,
-# arXiv:1703.07385, eq. 10). At 0.3 %/K the 19.2 K gap is 5.8 % of
-# harvest, or roughly 356 Wh over the window -- larger than any declared
-# model uncertainty, and on the safe side.
-#
-# Deliberately not changed to 12 K: one flight point is not a curve, and
-# the ambient and altitude differ. A model known to be pessimistic by a
-# stated amount is worth more than one that happens to be right.
+# NOCT 45 degC is module-typical. Since NOCT assumes 1 m/s of wind, the model
+# is pessimistic for a wing at 8 to 10 m/s. It gives a 31.2 K rise at 1000 W/m2
+# against about 12 K measured in flight on AtlantikSolar (Oettershagen,
+# arXiv:1703.07385, eq. 10). At 0.3 %/K that bounds the bias at about 356 Wh
+# of harvest over the window. One flight point is not enough to replace it.
 NOCT_C: float = 45.0
 
-# --- PVGIS (v1 hourly irradiance) ---
+# --- PVGIS 5.3 hourly irradiance (v1) ---
 PVGIS_ENDPOINT: str = "https://re.jrc.ec.europa.eu/api/v5_3/seriescalc"
 PVGIS_RADDATABASE: str = "PVGIS-SARAH3"
 PVGIS_RADDATABASE_FALLBACK: str = "PVGIS-SARAH2"
-# Mission location: Pampilhosa da Serra / Serra da Lousa region, central
-# Portugal interior. High historical fire incidence. Revisable mission choice.
+# Mission location: Pampilhosa da Serra, central Portugal interior, an area
+# with a high historical fire incidence.
 LATITUDE: float = 40.05
 LONGITUDE: float = -7.95
-PVGIS_ANGLE: float = 0.0         # horizontal plane -> plane irradiance = GHI
-PVGIS_ASPECT: float = 0.0        # irrelevant at angle=0
-PVGIS_PVCALCULATION: int = 0     # raw irradiance, no internal PV model
-PVGIS_COMPONENTS: int = 1        # split beam/diffuse/reflected
+PVGIS_ANGLE: float = 0.0       # horizontal plane: in-plane irradiance = GHI
+PVGIS_ASPECT: float = 0.0      # irrelevant at angle 0
+PVGIS_PVCALCULATION: int = 0   # raw irradiance, no PVGIS PV model
+PVGIS_COMPONENTS: int = 1      # beam, diffuse and reflected separately
 PVGIS_OUTPUTFORMAT: str = "json"
-PVGIS_START_YEAR: int = 2020     # single representative year, bounds download
+PVGIS_START_YEAR: int = 2020   # one representative year
 PVGIS_END_YEAR: int = 2020
 PVGIS_CACHE_DIR: str = "data"
 
-# --- Persistence simulation window (v1) ---
-# Fire-season worst case for energy: late September. Fire risk still high while
-# generation has already declined from the June peak.
-SIM_START_DAY: int = 258   # ~15 Sep (zero-based day-of-year index)
+# --- Persistence window (v1) ---
+# Mid-September: fire risk is still high and generation is well below the
+# June peak. The day is a zero-based index into the hourly series: 258 is
+# 15 September in 2020 (a leap year) and 16 September in common years.
+SIM_START_DAY: int = 258
 SIM_N_DAYS: int = 7
 
-# --- OCV(SoC) curve, NCR18650b, ~0.2C rested approximation ---
-# Points read off the 0.2C discharge curve (Panasonic NCR18650b datasheet).
-# APPROXIMATE (verify against the graph). Used over the [MIN_SOC, MAX_SOC] band.
-# R_int ignored: this is OCV(SoC), not terminal voltage under load.
-BATTERY_SERIES = 6  # 6S
-OCV_SOC_POINTS = (0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00)
-OCV_CELL_V     = (2.50, 3.20, 3.42, 3.53, 3.62, 3.70, 3.79, 3.87, 3.95, 4.05, 4.18)
+# --- Open-circuit voltage against SoC, NCR18650B, rested ---
+# Sits 0.02 to 0.10 V above the datasheet 0.2C discharge curve between 20 and
+# 100 % SoC, as a rested curve should. Using the 0.2C curve instead would cost
+# 13 Wh of usable energy, while the mission discharge is about 0.05C. Internal
+# resistance is ignored: this is OCV, not terminal voltage under load.
+BATTERY_SERIES: int = 6
+OCV_SOC_POINTS: tuple[float, ...] = (
+    0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00)
+OCV_CELL_V: tuple[float, ...] = (
+    2.50, 3.20, 3.42, 3.53, 3.62, 3.70, 3.79, 3.87, 3.95, 4.05, 4.18)

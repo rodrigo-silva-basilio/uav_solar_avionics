@@ -1,22 +1,20 @@
-"""Check the buck current limits before the schematic review.
+"""HISTORICAL: written during component selection, before the final board. The
+defaults use an 11 A operating current against the 14 A limit fitted, and the
+output does not verify the built converter. See tools/check_constants.py and
+chapter 4 of the report for that.
 
-Two conditions from the handoff, and they do not live on the same current:
+Check of the buck current limits. Two conditions, on different currents:
 
-  enforcement (thermal, AVERAGE current):   i_op_avg <= i_lim <= i_thermal(T_amb)
-  protection  (instantaneous PEAK current): i_op_peak < i_trip < i_sat_hot
+  enforcement (thermal, average current):  i_op_avg <= i_lim <= i_thermal(T_amb)
+  protection  (instantaneous peak):        i_op_peak < i_trip < i_sat_hot
 
-i_thermal comes from the I^2*DCR heating balance, so it is an average/RMS
-current and is compared against averages. The trip and saturation are
-instantaneous events, compared against the peak. Mixing them looks fine and is
-wrong.
+i_thermal comes from the I^2*DCR heating balance and is compared against
+average currents. The trip and saturation are instantaneous and are compared
+against peaks. The trip must also clear the peak at the current limit,
+i_lim + ripple/2, or it would fire during normal limited operation.
 
-The FDIR trip is fault protection only. If it sat at or below the operating
-peak it would fire on normal harvest, so we also require the peak drawn at the
-loop limit (i_lim + ripple/2) to stay under i_trip.
-
-Everything here is Level 1 (calculated i_thermal). The whole enforcement side
-hinges on t_amb_hot, which is the still-open thermal boundary condition
-(OAT at altitude + bay delta + low-density convection penalty). Sweep it.
+i_thermal is a Level 1 (calculated) figure, and the enforcement side depends
+on t_amb_hot, the worst-case bay ambient, which is still open. Sweep it.
 """
 
 from __future__ import annotations
@@ -30,7 +28,7 @@ def max_ambient_at(ind: Inductor, i_target: float, t_max: float,
                    dt_hotspot: float, lo: float = -40.0, hi: float = 150.0) -> float | None:
     """Hottest T_amb at which i_thermal still reaches i_target.
 
-    i_thermal is monotone decreasing in T_amb, so bisect on the crossing.
+    Since i_thermal is monotone decreasing in T_amb, bisect on the crossing.
     Returns None if even the cold end cannot reach i_target.
     """
     def reaches(t: float) -> bool:
@@ -64,7 +62,7 @@ def check(ind: Inductor, *, i_op_avg: float, i_op_peak: float, ripple_pp: float,
           f"{'n/a' if i_ceiling is None else f'{i_ceiling:.2f}'} A")
     print("-" * 60)
 
-    # --- Condition A: enforcement (averages) ---
+    # Condition A: enforcement (averages)
     a_op = i_op_avg <= i_lim
     a_ceil = (i_ceiling is not None) and (i_lim <= i_ceiling)
     a_ok = a_op and a_ceil
@@ -81,7 +79,7 @@ def check(ind: Inductor, *, i_op_avg: float, i_op_peak: float, ripple_pp: float,
     else:
         print("   i_lim never reachable thermally (core loss dominates)")
 
-    # --- Condition B: protection window (peaks) ---
+    # Condition B: protection window (peaks)
     b_lo = i_op_peak < i_trip
     b_hi = i_trip < i_sat_hot
     b_couple = i_lim_peak < i_trip   # trip must not fire at the limited peak
@@ -118,7 +116,7 @@ def check(ind: Inductor, *, i_op_avg: float, i_op_peak: float, ripple_pp: float,
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Verify the two buck current conditions.")
-    # part (WE-HCFT 7443783533470 defaults, corrected P_core = P_AC only)
+    # part: WE-HCFT 7443783533470; P_core is the AC loss only
     ap.add_argument("--DCR-mohm", type=float, default=11.8)
     ap.add_argument("--P-core-W", type=float, default=1.28)  # P_AC, not P_tot
     ap.add_argument("--Rth-KW", type=float, default=8.6)

@@ -1,58 +1,32 @@
-"""Partial-shading behaviour of the array, and the choice of bypass grouping.
+"""Partial shading of the array and the choice of bypass grouping.
 
-Why this exists
-    Perturb and observe climbs the nearest hill. Under uniform irradiance the
-    array's P-V curve has a single maximum and that is fine. Under partial
-    shading the bypass diodes create several local maxima, and the algorithm
-    can settle on the wrong one. An earlier version of this module showed the
-    lock-up is real and expensive: 42 % capture under deep shade.
+Under uniform irradiance the P-V curve has one maximum. Under partial shading
+the bypass diodes create several, and perturb and observe can settle on the
+wrong one. This compares bypass topologies against the shading the reference
+platform actually sees.
 
-    What that version could not answer is whether the lock-up is an unavoidable
-    property of the platform or an artefact of how the string is wired. This
-    version answers that, by comparing bypass topologies against the shading
-    mechanism the reference platform actually has.
+Geometry (Oettershagen et al., J. Field Robotics 34(7), 2017): the AS-2 wing
+is built from three pieces of similar span, with 7 deg of dihedral on the
+outer pieces only. The model takes the three panels as equal, 28 cells each.
+Unequal aligned splits from 27/30/27 to 24/36/24 move the global peak up
+(32.5 to 34.2 V at 25 C, 29.1 to 30.7 V at 60 C), which makes equal panels
+the conservative case. Climb and descent tilt the whole wing and cause no
+spanwise mismatch. Roll does, through the dihedral, giving three illumination
+levels.
 
-The mechanism
-    Oettershagen et al. (J. Field Robotics 34(7)) give the AtlantikSolar wing
-    as rectangular, built from three panels of 1.5, 2.5 and 1.5 m span, the centre panel being 1.67 times the outer ones, with 3 degrees of
-    geometric twist and 7 degrees of dihedral on the outer panels only. The
-    centre panel is flat.
-
-    This model idealises "similar" to equal: cell_irradiance() divides the
-    84 cells into three groups of 28. Oettershagen gives no panel dimensions,
-    so the true split is unknown; an unequal one would move cells between
-    illumination levels and change the group boundaries the topology
-    comparison rests on. The 3 x 28 result therefore holds for the equal-span
-    reading of the source, and that is the claim this file supports.
-
-    Climb and descent tilt the whole wing equally and produce no spanwise
-    mismatch. Roll is the only manoeuvre that does, and it does so through the
-    dihedral: rolled by phi, the centre panel sits at phi to the vertical and
-    the outer panels at phi plus or minus 7 degrees. That is three discrete
-    illumination levels, fixed by structure.
-
-The finding
-    The committed 2 x 42 grouping splits the string down the aircraft
-    centreline, so each group spans one outer panel plus half the centre panel.
-    Every group is therefore internally non-uniform whenever the aircraft
-    rolls, and a bypass diode cannot help with mismatch inside its own group:
-    a series string is limited by its worst cell. Aligning the groups with the
-    panels removes the mechanism rather than mitigating it.
-
-    Group size matters for a second, independent reason. When a group is
-    bypassed its worst cell sits at the reverse voltage of all the others in
-    series. At 42 cells that is around 24 V, well past the 18 to 24 cells per
-    diode that commercial modules use, and a hot-spot risk rather than an
-    energy one.
+The 2 x 42 grouping splits the string on the centreline. Each group then
+holds one outer panel and half of the centre panel and is non-uniform whenever
+the aircraft rolls. A bypass diode cannot help with mismatch inside its own
+group. Grouping per panel removes the mechanism. Group size also matters for
+hot spots: a bypassed 42-cell group puts about 24 V of reverse bias on its
+worst cell, against the 18 to 24 cells per diode of commercial modules.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-# --------------------------------------------------------------------------
-# Cell model: single diode, fitted to the SunPower C60 bin H datasheet
-# --------------------------------------------------------------------------
+# Single-diode cell model, fitted to the SunPower C60 bin H datasheet.
 CELL_ISC = 6.26      # [A]  short-circuit current at STC
 CELL_VOC = 0.684     # [V]  open-circuit voltage
 CELL_VMP = 0.577     # [V]  voltage at maximum power
@@ -60,7 +34,7 @@ CELL_PMP = 3.38      # [W]  maximum power
 VT = 0.02585         # [V]  thermal voltage at 300 K
 V_BYPASS = 0.4       # [V]  Schottky bypass diode forward drop
 
-N_CELLS = 84         # 84 cells in series (design decision D6)
+N_CELLS = 84         # cells in series
 N_PANELS = 3         # wing is built from three spanwise panels
 DIHEDRAL_DEG = 7.0   # outer panels only; centre panel is flat
 
@@ -68,9 +42,8 @@ DIHEDRAL_DEG = 7.0   # outer panels only; centre panel is flat
 def _fit_diode_model() -> tuple[float, float]:
     """Return (ideality factor, saturation current) matching the datasheet.
 
-    Solves for the ideality factor that puts the maximum power point at the
-    datasheet Vmp, with the saturation current fixed by the open-circuit
-    condition.
+    Bisects on n so that the MPP falls at the datasheet Vmp; I0 follows from
+    the open-circuit condition.
     """
     imp = CELL_PMP / CELL_VMP
 
@@ -100,16 +73,11 @@ def cell_voltage(current: float, photocurrent: float) -> float:
     return N_IDEALITY * VT * np.log(arg)
 
 
-# --------------------------------------------------------------------------
-# Illumination
-# --------------------------------------------------------------------------
 def panel_irradiance(roll_deg: float, sun_zenith_deg: float) -> np.ndarray:
     """Relative irradiance on each of the three panels during a roll.
 
-    The sun is taken to lie in the roll plane, which is the worst case for
-    spanwise mismatch. Panel normals sit at the roll angle for the centre
-    panel and at roll plus or minus the dihedral for the outer panels; the
-    irradiance factor is the cosine of the angle between normal and sun.
+    Sun in the roll plane, the worst case for spanwise mismatch. The centre
+    panel normal sits at the roll angle, the outer ones at roll -/+ dihedral.
     """
     tilts = np.array([roll_deg - DIHEDRAL_DEG, roll_deg, roll_deg + DIHEDRAL_DEG])
     incidence = np.deg2rad(tilts - sun_zenith_deg)
@@ -122,9 +90,6 @@ def cell_irradiance(panel_levels: np.ndarray) -> np.ndarray:
     return np.repeat(panel_levels, per_panel)
 
 
-# --------------------------------------------------------------------------
-# String model
-# --------------------------------------------------------------------------
 def make_groups(n_groups: int) -> list[slice]:
     """Partition the series string into equal bypass groups."""
     size = N_CELLS // n_groups
@@ -136,10 +101,9 @@ def string_voltage(current: float, cell_g: np.ndarray,
     """String voltage [V] at a given current, with bypass diodes active.
 
     A group whose weakest cell cannot carry the string current is bypassed and
-    clamped at the diode drop. This is the standard simplification: it ignores
-    the reverse-breakdown region of the shaded cell, which is what the bypass
-    diode exists to keep the array out of. Kept as the scalar reference for test_pv_curve; pv_curve below is the
-    vectorised form used everywhere else.
+    sits at -V_BYPASS. The reverse-breakdown region of the shaded cell is not
+    modelled. Scalar reference for test_pv_curve. pv_curve is the vectorised
+    form used elsewhere.
     """
     total = 0.0
     for grp in groups:
@@ -153,12 +117,7 @@ def string_voltage(current: float, cell_g: np.ndarray,
 
 def pv_curve(cell_g: np.ndarray, groups: list[slice],
              n_points: int = 2000) -> tuple[np.ndarray, np.ndarray]:
-    """Sample the string P-V curve. Returns (voltage, power) arrays.
-
-    Vectorised over the current sweep. The scalar statement of the same model
-    is string_voltage above, which stays as the readable definition and as the
-    reference the tests check this against.
-    """
+    """Sample the string P-V curve, sorted by voltage. Returns (V, P)."""
     iph = cell_g * CELL_ISC
     currents = np.linspace(1e-4, float(cell_g.max()) * CELL_ISC * 0.9999,
                            n_points)
@@ -178,17 +137,12 @@ def pv_curve(cell_g: np.ndarray, groups: list[slice],
     return voltages[order], powers[order]
 
 
-# --------------------------------------------------------------------------
-# Perturb and observe, run on the static curve
-# --------------------------------------------------------------------------
 def run_po(voltages: np.ndarray, powers: np.ndarray,
            step: float = 0.25, n_steps: int = 600) -> tuple[float, float]:
     """Settle point of a P&O search descending from open circuit.
 
-    Starting near Voc reproduces the real cold start, where the converter
-    begins with no current drawn and walks the operating point down. It is
-    also the condition under which the algorithm is most likely to lock onto
-    a high-voltage local maximum.
+    Starting near Voc matches the converter's cold start, and is also where
+    P&O is most likely to lock onto a high-voltage local maximum.
     """
     def power_at(v: float) -> float:
         return float(np.interp(v, voltages, powers))
@@ -207,7 +161,6 @@ def run_po(voltages: np.ndarray, powers: np.ndarray,
     return v, power_at(v)
 
 
-# --------------------------------------------------------------------------
 def evaluate(cell_g: np.ndarray, n_groups: int) -> dict:
     """Global maximum, P&O settle point and capture for one topology."""
     groups = make_groups(n_groups)
@@ -224,7 +177,7 @@ def evaluate(cell_g: np.ndarray, n_groups: int) -> dict:
 
 
 TOPOLOGIES = {
-    "2 x 42 (as built)": 2,
+    "2 x 42 (initial design)": 2,
     "3 x 28 (per panel)": 3,
     "6 x 14 (two per panel)": 6,
 }
@@ -260,9 +213,8 @@ def main() -> None:
         _report(f"Roll {roll:.0f} deg, sun 30 deg above the horizon",
                 cell_irradiance(levels))
 
-    # Localised shade is not a dihedral effect. It stands for a fuselage or
-    # structural shadow falling on part of the span, and is the case the
-    # geometry argument cannot rule out.
+    # Localised shade stands for a fuselage or structural shadow on part of the
+    # span, which the dihedral argument cannot rule out.
     for name, levels in [
         ("one outer panel at 60 %", np.array([1.0, 1.0, 0.6])),
         ("one outer panel at 20 %", np.array([1.0, 1.0, 0.2])),

@@ -1,27 +1,14 @@
-"""Sensitivity of the persistence verdict to model premises.
+"""One-at-a-time sensitivity of the persistence verdict to model premises.
 
-Question it answers
-    Does the converter's behaviour move the verdict by as much as, or more
-    than, the uncertainty in the other premises? Only then does the strong
-    form of the thesis hold, that the converter decides viability. If it does
-    not, the honest fallback is that the ideal-converter assumption is
-    adequate within some stated margin.
+Asks whether the converter's efficiency moves the verdict by as much as the
+uncertainty in the other premises. Uncertainty axes (mismatch and wiring,
+camber, NOCT, tracking and conversion efficiency, battery capacity) are
+unmeasured quantities with error bars. Decision axes (the flight load) are
+choices, and are tabulated separately.
 
-Two classes of axis, deliberately kept apart
-    Uncertainty axes are quantities nobody chose and nobody has measured:
-    mismatch and wiring allowance, cell NOCT, tracking and conversion
-    efficiency, battery capacity. They carry error bars.
-
-    Decision axes are choices: the flight load floor and the mission window.
-    They are reported separately because a choice and an unmeasured premise
-    are not comparable quantities, and ranking them in one table would imply
-    they are.
-
-Metric
-    Cumulative unmet energy over the window [Wh], that is the load energy the
-    battery could not supply while pinned at its floor. Sustainable harvest
-    power [W] is reported alongside because it is what compares directly
-    against the calm-air load floor.
+Metric: unmet load energy over the window [Wh], i.e. what the battery could
+not supply while at its floor. Sustainable harvest power [W] is printed
+alongside for comparison with the load.
 """
 
 from __future__ import annotations
@@ -37,8 +24,8 @@ from src.utils.pvgis import fetch_ghi_series, fetch_temp_series
 def _overridden(**overrides):
     """Temporarily replace module-level parameters, then restore them.
 
-    The generation closures read params at call time, so the irradiance
-    profiles can be built once and reused across every case.
+    Since the generation closures read params at call time, one set of
+    profiles serves every case.
     """
     previous = {k: getattr(params, k) for k in overrides}
     try:
@@ -62,6 +49,7 @@ def run_case(profiles, **overrides) -> dict:
             "sustainable_w": harvest / hours,
             "hours_at_floor": result["hours_at_floor"],
             "persistent": result["persistent"],
+            "drain": result["drain"],
         }
 
 
@@ -72,10 +60,10 @@ UNCERTAINTY_AXES = {
         "engineering allowance, never measured against a wing layout",
     ),
     "camber": (
-        "ETA_CAMBER", 0.90, 0.96,
-        "section camber and diffuse fraction, both estimated: the band is "
-        "wider than the mismatch one because it rests on two geometric "
-        "unknowns rather than a single allowance",
+        "ETA_CAMBER", 0.94, 0.98,
+        "section camber 2 to 8 per cent at the base window: 0.942 and "
+        "0.977 from the camber_tracking generator. "
+        "The diffuse split is weather and is carried by the year axis",
     ),
     "cell NOCT": (
         "NOCT_C", 40.0, 55.0,
@@ -96,7 +84,7 @@ UNCERTAINTY_AXES = {
     ),
 }
 
-# Choices, not uncertainties. Reported separately.
+# Choices, reported separately from the uncertainties.
 DECISION_AXES = {
     "flight load": (
         "LOAD_POWER_W", 40.0, 50.0,

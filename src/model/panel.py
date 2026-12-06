@@ -1,9 +1,11 @@
+"""PV array power: v0 clear-sky proxy and v1 irradiance model."""
 import math
+
 from config import params
 
 
 def clear_sky_power(hour: float) -> float:
-    """v0 proxy: half-sine clear-sky day. Unchanged; v0 is a separate model."""
+    """v0 proxy: half-sine output between sunrise and sunset."""
     if hour < params.SUNRISE_H or hour > params.SUNSET_H:
         return 0.0
     phase = math.pi * (hour - params.SUNRISE_H) / (params.SUNSET_H - params.SUNRISE_H)
@@ -11,26 +13,22 @@ def clear_sky_power(hour: float) -> float:
 
 
 def cell_temperature(irradiance: float, t_amb_c: float) -> float:
-    """NOCT model: T_cell = T_amb + (NOCT - 20)/800 * G."""
+    """NOCT model: T_cell = T_amb + (NOCT - 20) / 800 * G."""
     return t_amb_c + (params.NOCT_C - 20.0) / 800.0 * irradiance
 
 
 def k_temp(irradiance: float, t_amb_c: float) -> float:
-    """Relative power derating vs 25 C cell temperature (C60: -0.32 %/degC)."""
+    """Relative power derating against a 25 degC cell (C60: -0.32 %/degC)."""
     return 1.0 + params.CELL_TC_P_PER_C * (cell_temperature(irradiance, t_amb_c) - 25.0)
 
 
 def power_from_irradiance(irradiance: float, t_amb_c: float) -> float:
-    """Array output from plane-of-array irradiance (v1).
+    """Converter output power (W) from in-plane irradiance (W/m2), v1.
 
-    P = G * A_cells * eta_cell_STC * k_temp(G, T_amb) * eta_mismatch * eta_mppt
+    P = G * A_cells * eta_STC * k_temp * eta_mismatch * eta_camber
+        * eta_conversion * eta_tracking
 
-    Replaces the PANEL_AREA * CELL_EFFICIENCY * PACKING chain, which (a) used
-    wing area (aero geometry) as an electrical parameter, (b) derived 0.83
-    from an STC-vs-solstice ratio, silently folding irradiance deficit, cell
-    temperature and MPPT into "packing", and (c) counted MPPT twice. Cell
-    temperature is now explicit (NOCT); mismatch/wiring is the only allowance
-    left, declared as such.
+    The area is the cell area, not the wing area.
     """
     if irradiance <= 0.0:
         return 0.0

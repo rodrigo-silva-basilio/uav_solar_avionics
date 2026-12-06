@@ -1,45 +1,26 @@
 """Chordwise mismatch from the curvature of the wing section.
 
-Why this exists
-    pdu_shading resolves illumination down to the panel: three spanwise panels,
-    one irradiance each, set by dihedral and roll. That is the whole story for
-    manoeuvre-driven mismatch, and it is what the bypass grouping argument
-    rests on.
+pdu_shading resolves illumination per spanwise panel. The upper surface of a
+cambered section is not flat either. Cell rows at different chordwise stations
+then carry different photocurrents while sitting in series in the same bypass
+group. Parada (LEEUAV, IST 2016) covers this with a flat 90 % factor,
+and this module computes it. Since a cell integrates irradiance over its area,
+the mismatch is between rows, set by each row's mean slope over its extent.
 
-    It is not the whole story for the array. The upper surface of a cambered
-    section is not flat, so cells at different chordwise stations carry
-    different photocurrents, and they sit in series inside the same bypass
-    group. A diode cannot help with mismatch inside its own group. Parada
-    (LEEUAV, IST 2016) covers this with a flat 90 % efficiency factor and no
-    derivation; this module computes it.
+Layout, from the module areas in Oettershagen et al. (arXiv:1703.07385,
+Table 1): 0.184 m2 x 4 and 0.307 m2 x 2. With 0.015333 m2 per cell that is
+12 and 20 cells, giving 12 + 20 + 12 = 44 per row and 88 in two rows, which
+matches the published cell count. The areas close to 0.1 %. Span 44 x 0.125 m
+= 5.50 m, 97 % of 5.69 m. The chord from the lift balance (6.8 kg, 8 to
+9 m/s, CL 0.9 to 1.1) is 0.24 to 0.34 m. Two 125 mm rows therefore cover 74 to
+100 % of it, and the forward row starts near the leading edge, where the slope
+is steepest.
+This wing: 84 cells as 2 x 42.
 
-    A cell is a single junction: it integrates irradiance over its area, so
-    curvature within one cell lowers that cell's photocurrent but creates no
-    mismatch inside it. The mismatch is between rows, and the tilt that matters
-    is each row's mean local slope over its chordwise extent.
-
-The layout, read from the module areas
-    Oettershagen (arXiv:1703.07385) Table 1 gives the six AS-2 module areas:
-    0.184 m2 x4 and 0.307 m2 x2. Divided by the cell area of 0.015333 m2 that
-    is 12.000 and 20.022 cells, so 12 + 20 + 12 = 44 per row and 88 in two
-    rows, matching the published cell count. Span 44 x 0.125 = 5.50 m, 98 % of
-    5.6. The six modules are three spanwise panels by two chordwise rows, and
-    the decomposition closes to 0.1 %: 4(0.184) + 2(0.307) = 1.3500 m2 against
-    88 x 0.015333 = 1.3493 m2. Verified 31 August; this replaces the earlier
-    derivation by elimination, which reached the same two rows without a
-    source. The count remains inferred from areas rather than read off a plan
-    view, so a layout figure in the same report would close it outright. Chord from the lift balance
-    (6.8 kg, 8 to 9 m/s, CL 0.9 to 1.1) is 0.24 to 0.34 m, so two rows of
-    125 mm cover 74 to 100 % of it: the forward row starts close to the leading
-    edge, where the surface slope is steepest. This wing: 84 cells as 2 x 42.
-
-What it finds
-    The daily energy-weighted factor is 90 %, converging independently on
-    Parada's round number. Below roughly 20 degrees of solar elevation the
-    spread is deep enough to trigger the bypass diodes, which the spanwise
-    analysis alone would not predict. Separating the rows into their own groups
-    recovers most of that, but buys only one point of daily energy, so it does
-    not overturn the committed grouping.
+Result: the daily energy-weighted factor is about 90 %. Below about 20 deg of
+solar elevation the row spread fires the bypass diodes. Giving each row its
+own group recovers most of the low-sun loss but only one point of daily
+energy.
 """
 from __future__ import annotations
 
@@ -50,24 +31,19 @@ from src.analysis.pdu_shading import (CELL_ISC, DIHEDRAL_DEG, N_CELLS, N_PANELS,
 
 CELLS_PER_PANEL = N_CELLS // N_PANELS
 
-# Sun azimuths and solar elevations sampled when averaging over heading. The
-# aircraft loiters, so no heading is privileged and the mean over azimuth is
-# the honest figure; the spread across azimuths is reported separately where
-# it matters.
+# Sun azimuths for averaging over heading. The aircraft loiters and no
+# heading is privileged.
 AZIMUTHS_DEG = np.arange(0.0, 360.0, 20.0)
 FLAT_ROWS = np.array([0.0, 0.0])
 
-# Reference latitude and section for the daily integration. The section is a
-# stand-in for the class of aerofoil, not this wing: see sensitivity_to_section.
+# Reference latitude and section for the daily integration. The NACA 4-digit
+# section stands in for the class of aerofoil. report_sensitivity varies it.
 LATITUDE_DEG = 40.0
 SECTION_CAMBER = 0.05
 SECTION_CAMBER_POS = 0.40
 SECTION_THICKNESS = 0.13
 
 
-# --------------------------------------------------------------------------
-# Section geometry
-# --------------------------------------------------------------------------
 def upper_surface(n_points: int = 4001, camber: float = SECTION_CAMBER,
                   camber_pos: float = SECTION_CAMBER_POS,
                   thickness: float = SECTION_THICKNESS
@@ -101,19 +77,16 @@ def row_tilts_deg(x_start: float, x_end: float, n_rows: int = 2,
     x, slope = surface_slope_deg(**section)
     edges = np.linspace(x_start, x_end, n_rows + 1)
     return np.array([slope[(x >= lo) & (x <= hi)].mean()
-                     for lo, hi in zip(edges[:-1], edges[1:])])
+                     for lo, hi in zip(edges[:-1], edges[1:], strict=True)])
 
 
-# --------------------------------------------------------------------------
-# Illumination
-# --------------------------------------------------------------------------
 def surface_normals(row_tilt_deg: np.ndarray,
                     panel_tilt_deg: np.ndarray) -> np.ndarray:
     """Unit normals [n_panels, n_rows, 3] in the aircraft frame.
 
-    Aircraft frame is x forward, y right, z up. A row is tilted about the
-    spanwise axis by its chordwise slope; a panel is tilted about the fore-aft
-    axis by roll plus or minus dihedral.
+    Frame: x forward, y left, z up. A row is tilted about the spanwise axis by
+    its chordwise slope (positive faces forward). A panel is tilted about the
+    fore-aft axis by roll -/+ dihedral (positive roll tilts the normal to the right).
     """
     beta = np.deg2rad(np.atleast_1d(row_tilt_deg))[None, :]
     gamma = np.deg2rad(panel_tilt_deg)[:, None]
@@ -141,9 +114,6 @@ def cell_irradiance(row_tilt_deg: np.ndarray, roll_deg: float,
     return np.repeat(factor, cells_per_row, axis=1).reshape(-1)
 
 
-# --------------------------------------------------------------------------
-# String behaviour
-# --------------------------------------------------------------------------
 def global_mpp(cell_g: np.ndarray, n_groups: int = 3) -> float:
     """Power [W] at the global maximum of the string P-V curve."""
     _, powers = pv_curve(cell_g, make_groups(n_groups), n_points=700)
@@ -153,8 +123,7 @@ def global_mpp(cell_g: np.ndarray, n_groups: int = 3) -> float:
 def bypass_active_at_mpp(cell_g: np.ndarray, n_groups: int = 3) -> bool:
     """True if a group is bypassed at the global maximum.
 
-    Separates a continuous derate, where every cell still carries the string
-    current, from a genuinely multi-peak curve.
+    Separates a continuous derate from a multi-peak curve.
     """
     groups = make_groups(n_groups)
     voltages, powers = pv_curve(cell_g, groups, n_points=700)
@@ -176,9 +145,8 @@ def camber_efficiency(row_tilt_deg: np.ndarray, n_groups: int = 3,
                       n_steps: int = 61) -> float:
     """Daily energy with camber, relative to the flat-plate model [%].
 
-    Equinox at LATITUDE_DEG, weighted by irradiance on the horizontal, averaged
-    over heading. This is the factor the mission energy budget needs if it
-    starts from horizontal-plane irradiance, which assumes a flat array.
+    Equinox at LATITUDE_DEG, averaged over heading, each instant weighted by
+    sin(elevation). This is the factor to apply to a flat-array budget.
     """
     lat = np.deg2rad(LATITUDE_DEG)
     hour_angles = np.linspace(-np.pi / 2 + 1e-3, np.pi / 2 - 1e-3, n_steps)
@@ -196,9 +164,6 @@ def camber_efficiency(row_tilt_deg: np.ndarray, n_groups: int = 3,
     return 100.0 * e_camber / e_flat
 
 
-# --------------------------------------------------------------------------
-# Reports
-# --------------------------------------------------------------------------
 COVERAGES = [(0.15, 0.85), (0.10, 0.90), (0.07, 0.93), (0.05, 0.97)]
 NOMINAL_COVERAGE = (0.07, 0.93)
 
@@ -244,12 +209,11 @@ def report_elevation() -> None:
 
 
 def report_grouping() -> None:
-    """Does bypass grouping recover the chordwise loss?
+    """Whether bypass grouping recovers the chordwise loss.
 
-    Only if the series order puts each row in its own group. With the string
-    run panel by panel and row by row, 3 x 28 keeps both rows together and
-    6 x 14 separates them. A chordwise serpentine would separate nothing, so
-    this depends on a wiring choice, not only on the diode count.
+    Only if each row gets its own group. With the string run panel by panel
+    and row by row, 3 x 28 keeps both rows together and 6 x 14 separates
+    them. A chordwise serpentine would separate nothing.
     """
     tilts = row_tilts_deg(*NOMINAL_COVERAGE)
     print("\nGrouping, assuming the string runs panel by panel, row by row")

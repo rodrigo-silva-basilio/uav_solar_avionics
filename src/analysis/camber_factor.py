@@ -1,24 +1,18 @@
 """Derive ETA_CAMBER from the cached PVGIS beam/diffuse split.
 
-Chordwise camber costs power only under direct beam: diffuse irradiance is
-isotropic and reaches every cell row alike, so the penalty falls away as the
-diffuse fraction rises. It is also worst at low solar elevation, which is
-exactly when the diffuse fraction is highest. A single averaged diffuse
-fraction would therefore misstate it in both directions, so this walks the
-window hour by hour.
+Chordwise camber costs power only under direct beam: diffuse light is close
+to isotropic and reaches every cell row alike. The penalty is also worst at
+low sun, when the diffuse fraction is highest, and an averaged diffuse
+fraction would misstate it. This script walks the window hour by hour.
 
-The lookup table below is the output of pdu_camber.py evaluated on a grid of
-solar elevation and diffuse fraction, averaged over heading. It is embedded
-rather than recomputed, and the original reason given -- that it takes minutes
-to produce -- was wrong: the same grid rebuilds in about five seconds. The
-producer is not in the repository, so the table cannot be regenerated as it
-stands; camber_tracking.py reconstructs a generator that reproduces this
-pure-beam column to 5e-4, and asserts that on every run. Interior columns of
-that reconstruction sit up to 0.0023 low, always in the same direction, so it
-is not used to rewrite ETA_CAMBER.
+TABLE_ETA is pdu_camber evaluated on a grid of solar elevation and diffuse
+fraction, averaged over heading. The script that produced it is not in the
+repository. camber_tracking rebuilds the grid and checks that it reproduces
+the pure-beam column to 5e-4 on every run. Its interior columns come out up
+to 0.0023 low, hence it is not used to overwrite the table.
 
 Run from the repository root:
-    python src/analysis/camber_factor.py
+    python -m src.analysis.camber_factor
 """
 from __future__ import annotations
 
@@ -29,8 +23,8 @@ import os
 
 import numpy as np
 
-# Mission location and window. Kept local rather than imported so this runs
-# standalone; check them against config/params.py if either ever moves.
+# Mission location and window. Duplicated from config/params.py so that this
+# runs standalone. Keep the two in step.
 LATITUDE = 40.05
 LONGITUDE = -7.95
 SIM_START_DAY = 258
@@ -85,6 +79,19 @@ def solar_elevation(day_of_year: int, utc_hour: float) -> float:
     return math.degrees(math.asin(max(-1.0, min(1.0, cos_zenith))))
 
 
+def record_utc_hour(record: dict, hour_index: int) -> float:
+    """UTC hour of a PVGIS hourly record, from its own timestamp.
+
+    SARAH values are instantaneous irradiance at the minute stamped on the
+    record, here minute 10 of each hour (PVGIS user manual, section 9.3). At the stamped minute the NOAA elevation agrees with the
+    H_sun field PVGIS returns to about 0.2 deg. Mid-hour is the fallback.
+    """
+    stamp = str(record.get("time", ""))
+    if len(stamp) >= 13 and stamp[8] == ":":
+        return int(stamp[9:11]) + int(stamp[11:13]) / 60.0
+    return hour_index % 24 + 0.5
+
+
 def eta_camber(elevation_deg: float, diffuse_fraction: float) -> float:
     """Bilinear interpolation of the lookup table."""
     if elevation_deg <= 0:
@@ -113,15 +120,19 @@ def load_hourly(path: str) -> list[dict]:
     raise ValueError(f"{path}: no hourly records found")
 
 
-def window_factor(hourly: list[dict]) -> tuple[float, float, int]:
-    """Energy-weighted eta_camber over the simulation window.
+def window_factor(hourly: list[dict], start_day: int | None = None,
+                  n_days: int | None = None) -> tuple[float, float, int]:
+    """Energy-weighted eta_camber over a window, the mission one by default.
 
-    Returns (eta_camber, mean diffuse fraction, hours of usable sun). Slices
-    by index rather than by date so it matches SIM_START_DAY exactly.
+    Returns (eta_camber, diffuse fraction, sunlit hours). Both averages are
+    weighted by the hourly irradiance. start_day is a zero-based index into
+    the hourly series, as in the simulation.
     """
-    start = SIM_START_DAY * 24
-    window = hourly[start:start + SIM_N_DAYS * 24]
-    if len(window) < SIM_N_DAYS * 24:
+    start_day = SIM_START_DAY if start_day is None else start_day
+    n_days = SIM_N_DAYS if n_days is None else n_days
+    start = start_day * 24
+    window = hourly[start:start + n_days * 24]
+    if len(window) < n_days * 24:
         raise ValueError("cache is shorter than the simulation window")
 
     weighted_eta = weighted_diffuse = total = 0.0
@@ -136,7 +147,7 @@ def window_factor(hourly: list[dict]) -> tuple[float, float, int]:
 
         hour_index = start + offset
         day_of_year = hour_index // 24 + 1
-        utc_hour = hour_index % 24 + 0.5
+        utc_hour = record_utc_hour(record, hour_index)
         elevation = solar_elevation(day_of_year, utc_hour)
         if elevation <= 0:
             continue
@@ -182,7 +193,7 @@ def main() -> None:
     baseline = [p for p in results if str(BASELINE_YEAR) in p]
     chosen = results[baseline[0]] if baseline else float(np.mean(values))
     label = f"baseline {BASELINE_YEAR}" if baseline else "mean of cached years"
-    print(f"\n  ETA_CAMBER: float = {chosen:.3f}   # {label}")
+    print(f"\n  ETA_CAMBER: float = {chosen:.4f}   # {label}")
 
 
 if __name__ == "__main__":

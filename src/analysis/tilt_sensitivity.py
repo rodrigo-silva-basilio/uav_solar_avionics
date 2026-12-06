@@ -1,33 +1,24 @@
-"""Tilt-angle sensitivity sweep for the v1 persistence model.
+"""Persistence against a fixed tilt of the array.
 
-Purpose
-    Quantify how much of the v1 energy deficit is attributable to capture
-    geometry (a horizontal array) rather than to a genuinely infeasible
-    mission. The sweep re-fetches PVGIS in-plane irradiance at a range of
-    surface tilt angles, runs the existing v1 persistence simulation at each,
-    and reports the seven-day energy balance and persistence outcome per angle.
+Separates the part of the deficit that comes from capture geometry (a
+horizontal array) from the part due to the mission itself. PVGIS is fetched at each tilt and
+the v1 persistence simulation is run on it.
 
-Interpretation and caveats
-    - PVGIS returns the three in-plane components Gb(i), Gd(i), Gr(i) already
-      projected onto the requested tilt plane (pvlib mapping: poa_direct,
-      poa_sky_diffuse, poa_ground_diffuse). Their sum is G(i) = poa_global. No
-      additional projection is applied here, and none must be: the plane
-      transposition is performed by PVGIS.
-    - A FIXED tilt models a panel held at a constant orientation. On a
-      maneuvering surveillance UAV whose array is body or wing mounted this is
-      not physically representative, since the aircraft heading varies through
-      the mission. The horizontal case (angle = 0) is therefore the defensible
-      baseline. Tilted cases are an OPTIMISTIC upper bound on capture geometry
-      and are reported as sensitivity, not adopted as the baseline.
-    - Consequently, a tilted configuration that restores persistence does not
-      by itself demonstrate feasibility. It demonstrates that feasibility is
-      contingent on a capture-geometry assumption that must be justified for
-      this platform.
+PVGIS returns Gb(i), Gd(i) and Gr(i) already transposed to the requested plane
+(pvlib: poa_direct, poa_sky_diffuse, poa_ground_diffuse). Their sum is the
+plane-of-array irradiance, and no further projection is applied.
 
-Scope
-    This module does not modify the committed baseline (params.py, pvgis.py).
-    It performs its own angle-keyed fetch and cache, because the baseline cache
-    is not keyed by tilt angle and would otherwise be read back for every angle.
+Angle 0 reproduces the baseline. The tilted rows are an optimistic bound:
+  - a fixed tilt does not represent a manoeuvring aircraft whose heading
+    changes through the mission;
+  - ETA_CAMBER is derived for a horizontal array, and the cached tilted series
+    give 0.955 at 20 deg and 0.952 at 40 deg against 0.960 at 0 deg;
+  - harvest is not persistence: 40 deg gathers more than 20 deg yet leaves
+    more unmet energy and more hours at the floor, because tilt shifts when
+    the energy arrives.
+
+Since the baseline PVGIS cache is not keyed by angle, this module keeps its
+own.
 """
 
 from __future__ import annotations
@@ -43,10 +34,7 @@ from config import params
 from src.model.simulation import pvgis_daily_profiles, simulate_persistence
 
 
-# --------------------------------------------------------------------------- #
-# Angle-keyed PVGIS retrieval (independent of the baseline cache)
-# --------------------------------------------------------------------------- #
-
+# Angle-keyed PVGIS retrieval, separate from the baseline cache.
 def _cache_path(raddatabase: str, angle: float) -> Path:
     cache_dir = Path(params.PVGIS_CACHE_DIR)
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -90,21 +78,13 @@ def _fetch_raw(raddatabase: str, angle: float) -> dict:
 
 
 def _extract_plane_global(payload: dict) -> list[float]:
-    """Sum the three in-plane irradiance components to G(i) [W/m^2].
-
-    With components=1 each hourly record exposes beam Gb(i), sky-diffuse Gd(i)
-    and ground-reflected Gr(i) on the requested tilt plane; their sum is the
-    in-plane global irradiance. At angle 0 the components collapse to the
-    horizontal plane and the sum equals GHI, reproducing the baseline.
-    """
+    """In-plane global irradiance G(i) = Gb(i) + Gd(i) + Gr(i) [W/m^2]."""
     hourly = payload["outputs"]["hourly"]
     return [r["Gb(i)"] + r["Gd(i)"] + r["Gr(i)"] for r in hourly]
 
 
 def _extract_plane_temp(payload: dict) -> list[float]:
-    """T2m [degC] from an angle-keyed payload. Angle-independent (weather,
-    not geometry), so the same payload used for irradiance already carries
-    it -- no extra fetch or cache entry needed."""
+    """Air temperature T2m [degC], independent of the angle."""
     hourly = payload["outputs"]["hourly"]
     return [r["T2m"] for r in hourly]
 
@@ -117,27 +97,14 @@ def _fetch_angle_payload(angle: float) -> dict:
 
 
 def fetch_plane_irradiance(angle: float) -> list[float]:
-    """Hourly in-plane global irradiance [W/m^2] at a given surface tilt.
-
-    Mirrors the baseline fetch (primary radiation database with fallback) but
-    is keyed by tilt angle so a sweep neither overwrites nor reads back the
-    angle-agnostic baseline cache.
-    """
+    """Hourly in-plane global irradiance [W/m^2] at a given surface tilt."""
     return _extract_plane_global(_fetch_angle_payload(angle))
 
 
 def fetch_plane_temp(angle: float) -> list[float]:
-    """Hourly T2m [degC], same angle-keyed cache as fetch_plane_irradiance.
-
-    Same payload, same fallback path -- aligned index-for-index with the
-    irradiance series by construction.
-    """
+    """Hourly T2m [degC], from the same payload as fetch_plane_irradiance."""
     return _extract_plane_temp(_fetch_angle_payload(angle))
 
-
-# --------------------------------------------------------------------------- #
-# Sweep
-# --------------------------------------------------------------------------- #
 
 def run_angle(angle: float, n_days: int) -> dict:
     """Run the v1 persistence simulation at a single tilt angle."""
@@ -204,12 +171,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-"""angle 0 reproduces the committed baseline (self-check). Tilted rows are an
-optimistic upper bound for two reasons, and neither is capture geometry alone.
-ETA_CAMBER is derived for a horizontal array; the cached tilted series give
-0.954 at 20 deg and 0.950 at 40 deg, so the tilted rows carry a factor that is
-half a point too generous. And harvest is not performance: 40 deg gathers
-more energy than 20 deg yet leaves more unmet and spends longer at the floor,
-because tilt shifts when the energy arrives, not only how much. A fixed tilt
-is in any case not representative of a maneuvering UAV."""
