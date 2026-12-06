@@ -1,29 +1,20 @@
-"""The HITL stimulus matrix of the HITL guide, Part E.
+"""HITL stimulus matrix (report, chapter 7).
 
     python -m src.hitl.stimuli            every case
     python -m src.hitl.stimuli manoeuvre  one of them, by key
 
-Cases here: (a) manoeuvre, (b) cloud edge, (c) partial shading in six
-variants, (d) to (d3) low irradiance, (f) and (g) the current limit, which
-run at a 20 V bus because at 24 V the array cannot reach 14 A anywhere in
-the envelope, and (i) the fault policy end to end.
+Cases: (a) manoeuvre, (b) cloud edge, (c) partial shading in six variants,
+(d) to (d3) low irradiance, (f) and (g) the current limit, and (i) the fault
+policy end to end. (f) and (g) run at a 20 V bus because at 24 V the array
+cannot reach 14 A anywhere in the envelope.
 
 Not here: (e) panel-absent detection, which the averaged plant cannot
-reproduce (see hitl_plant._derivatives), and (h) the duty sweep, which earns
-its place on the bench where the curve is unknown; in the HITL the model
-knows the true peak and run_hitl already logs the ratio to it.
+reproduce (see hitl_plant._derivatives), and (h) the duty sweep, which only
+makes sense on the bench where the true peak is unknown.
 
-Each case settles the converter first and only then perturbs it, and the
-tracking figure is taken over the disturbance rather than over the run. A
-figure that includes the cold start measures the walk down from open circuit
-and would swamp everything here.
-
-What is being measured, and why it can only be measured here. Tracking
-efficiency under a moving irradiance is a property of the algorithm and the
-system together. The energy model assumes a number, no datasheet states one,
-the bench cannot reproduce transients without a programmable array simulator,
-and P&O is a discrete algorithm with history, so it does not fall out of an
-analysis either.
+Each case settles first and then applies the disturbance. Tracking
+efficiency is taken over the disturbance only and leaves out the walk down
+from open circuit at start-up.
 """
 from __future__ import annotations
 
@@ -43,10 +34,10 @@ import numpy as np
 
 from pathlib import Path
 
-# Rates are quoted in the guide per MPPT period, which is 10 ms or one
-# hundred frames. Converting once here keeps the scenarios readable.
-MANOEUVRE_RATE = 0.0026   # 30 deg/s, as a fraction per MPPT period
-CLOUD_RATE = 0.05         # cloud edge, as a fraction per MPPT period
+# Irradiance rates of change, as a compounding fraction per MPPT period
+# (10 ms, one hundred frames).
+MANOEUVRE_RATE = 0.0026   # 30 deg/s
+CLOUD_RATE = 0.05         # cloud edge
 
 
 def _per_frame(rate_per_mppt: float) -> float:
@@ -76,12 +67,10 @@ class Case:
 
 
 def settle_frames_for(irradiance: float, temperature: float) -> int:
-    """Enough frames to be at the peak before anything is perturbed.
+    """Frames to reach the peak and sit there before any disturbance.
 
-    frames_to_reach_peak is an upper bound on the walk down from the seed;
-    the stage is off for the first supervisor call on top of that, and this
-    doubles the total so the converter is not merely at the peak but has been
-    there a while.
+    One supervisor period with the stage off plus the walk to the peak,
+    doubled.
     """
     probe = PvArray(irradiance=irradiance, temperature_c=temperature)
     return 2 * (1000 + frames_to_reach_peak(probe))
@@ -92,11 +81,9 @@ def make_ramp(rate_per_mppt: float, nominal: float, floor_fraction: float,
               up_frames: int) -> Callable:
     """Down at a fixed compounding rate, hold, and back up the same way.
 
-    Both cases in the guide are quoted as a percentage per MPPT period, so a
-    compounding ramp is the literal reading. A manoeuvre would really follow
-    the cosine of an incidence angle and a cloud edge would not be smooth at
-    all; what is being tested is whether the tracker keeps up with a rate,
-    and the rate is what the criterion names.
+    A real manoeuvre follows the cosine of the incidence angle and a cloud
+    edge is not smooth. The test is whether the tracker keeps up with the
+    rate, for which a constant-rate ramp is enough.
     """
     down_factor = _per_frame(rate_per_mppt)
     up_factor = 1.0 / down_factor
@@ -130,12 +117,12 @@ def build_cases() -> list[Case]:
         settle_frames=settle, disturb_frames=down + up, tail_frames=5_000,
         scenario=make_ramp(MANOEUVRE_RATE, 1000.0, 0.60,
                            settle, down, 0, up),
-        expectation="guide criterion: about 99.7 per cent, 98 at worst",
+        expectation="criterion: about 99.7 per cent, 98 at worst",
     ))
 
     # ---- (b) cloud edge --------------------------------------------------
-    # 5 per cent per MPPT period from 1000 down to 150 W/m2 takes about
-    # thirty-seven periods, so 4000 frames covers it with room to spare.
+    # From 1000 to 150 W/m2 at 5 per cent per period takes about 37 periods,
+    # well inside 4000 frames.
     settle = settle_frames_for(1000.0, 25.0)
     down = up = 4_000
     hold = 5_000
@@ -147,18 +134,16 @@ def build_cases() -> list[Case]:
         tail_frames=5_000,
         scenario=make_ramp(CLOUD_RATE, 1000.0, 0.15,
                            settle, down, hold, up),
-        expectation=("guide criterion: about 96.7 per cent with "
+        expectation=("criterion: about 96.7 per cent with "
                      "re-anchoring, 93.1 without. The firmware has no "
                      "re-anchoring, so the second figure is the applicable "
                      "one"),
     ))
 
     # ---- (d) low irradiance ----------------------------------------------
-    # 100 W/m2 at 60 degC puts the peak at 36.5 V, inside the 35 to 38 V the
-    # guide names. The same manoeuvre is applied as in (a) on purpose: the
-    # difference between the two figures is the effect the case is asking
-    # about, since the voltage loop settles in 20.8 ms near Isc against an
-    # MPPT period of 10.
+    # 100 W/m2 at 60 degC puts the peak at 36.5 V. Same manoeuvre as (a).
+    # The difference between the two is the effect of the slower voltage
+    # loop near Isc (settling 20.8 ms against a 10 ms MPPT period).
     settle = settle_frames_for(100.0, 60.0)
     down = up = 10_000
     cases.append(Case(
@@ -168,17 +153,14 @@ def build_cases() -> list[Case]:
         settle_frames=settle, disturb_frames=down + up, tail_frames=5_000,
         scenario=make_ramp(MANOEUVRE_RATE, 100.0, 0.60,
                            settle, down, 0, up),
-        expectation=("no numeric criterion in the guide. The question is "
+        expectation=("no numeric criterion. The question is "
                      "how far this falls below case (a)"),
     ))
 
     # ---- (d2) low irradiance, harsh ---------------------------------------
-    # Case (d) above showed no degradation, and the stimulus is why: a fixed
-    # fraction of irradiance is ten times weaker in absolute terms at 100
-    # W/m2 than at 1000. The cloud rate is twenty times faster, so if the
-    # slow voltage loop at low irradiance costs anything, it shows here or
-    # it does not exist. Reported alongside case (b), which is the same
-    # stimulus at full sun.
+    # At 100 W/m2 a relative rate is ten times weaker in absolute terms,
+    # which makes (d) a mild test. The cloud rate is twenty times faster.
+    # Compare with (b), the same stimulus at full sun.
     settle = settle_frames_for(100.0, 60.0)
     down = up = 4_000
     hold = 5_000
@@ -195,17 +177,14 @@ def build_cases() -> list[Case]:
     ))
 
     # ---- (d3) the same, with the floor raised --------------------------
-    # Case (d2) attributes 2.31 points to the voltage loop settling in
-    # 20.8 ms against a 10 ms tracker period. Part of that belongs
-    # somewhere else: the ramp bottoms out at 15 W/m2, where the array
-    # gives about 3 W and the power difference between two 0.25 V steps
-    # falls below what the tracker can measure. That is a plateau, not a
-    # slow loop, and mppt.c holds direction rather than reversing only when
-    # both readings are under P_ZERO_W, which they are not here.
+    # In (d2) the MPP at the 15 W/m2 floor is 30.8 V, next to V_REF_MIN_V.
+    # On the way back up the tracker drifts down to the 30 V clamp and stays
+    # there while the MPP climbs to 36.4 V. (d2) therefore mostly measures
+    # the clamp. Raising the floor to 50 W/m2 removes that.
     #
-    # Same stimulus, same rate, floor at 50 W/m2 instead of 15. Whatever
-    # difference remains between this and (d2) is the plateau; whatever
-    # this still loses against case (b) is the loop.
+    # Cloud cases also depend on the phase of the P&O cycle at which the
+    # ramp starts. tools/stimulus_phases.py runs eight phases. With the dip
+    # depth matched, (b) and (d3) give the same spread.
     settle = settle_frames_for(100.0, 60.0)
     down = up = 4_000
     hold = 5_000
@@ -222,20 +201,16 @@ def build_cases() -> list[Case]:
     ))
 
     # ---- (c) partial shading ---------------------------------------------
-    # The matrix asked whether P&O locks onto a local maximum. The static
-    # analysis says the classic lock-up does not arise in this envelope:
-    # either the global peak is the high-voltage one, which a tracker
-    # descending from Voc meets first, or it sits below V_REF_MIN_V and no
-    # tracker can reach it. So the case measures two things instead: that
-    # the tracker does find the best reachable peak, and what the clamp
-    # costs when the global one is out of bounds.
+    # pdu_shading shows the classic lock-up does not arise in this envelope:
+    # either the global peak is the high-voltage one, which a tracker coming
+    # down from Voc meets first, or it is below V_REF_MIN_V and unreachable.
+    # The case therefore checks that the tracker finds the best reachable
+    # peak and measures what the clamp costs.
     #
-    # Three depths, chosen from the curve rather than round numbers. The
-    # global peak crosses from 51 V to 24 V between an outer panel at 0.45
-    # and at 0.44, so 0.60 is comfortably above it, 0.44 is on it, and 0.20
-    # is well below. Each runs on both bypass topologies, because aligning
-    # the groups with the panels is the recommendation that comes out of
-    # pdu_shading and this is where it gets tested against firmware.
+    # The global peak moves from 51 V to 24 V between an outer panel at 0.45
+    # and 0.44. Of the three levels, 0.60 is above the step, 0.44 on it and
+    # 0.20 well below.
+    # Each runs on both bypass topologies.
     for level, depth in [(0.60, "shallow"), (0.44, "at the step"),
                          (0.20, "deep")]:
         for n_groups, topo in [(2, "2x42"), (3, "3x28")]:
@@ -249,9 +224,8 @@ def build_cases() -> list[Case]:
                        f"{topo} bypass ({depth})"),
                 irradiance=1000.0, temperature=25.0, ambient=25.0,
                 settle_frames=settle, disturb_frames=0,
-                # Long enough for a full sweep (13 200 frames) plus a quiet
-                # block the tracker can reconverge in. A shorter tail leaves
-                # the report averaging over the sweep itself.
+                # Room for one full sweep (13 200 frames) plus a quiet block
+                # to reconverge in.
                 tail_frames=60_000,
                 scenario=None,
                 expectation=("does the tracker find the best peak it is "
@@ -261,14 +235,9 @@ def build_cases() -> list[Case]:
             ))
 
     # ---- (f) and (g) current limit ---------------------------------------
-    # One run covers both: the limit cannot be released before it has
-    # engaged, and the windup the release tests is whatever the engaged
-    # period accumulated. Splitting them into two runs would test the
-    # release against an integrator that was never wound.
-    #
-    # 400 W/m2 settles at about 6 A, well clear of the limit. The step to
-    # 1000 asks for 14.7 A, so the current loop has to take over and hold
-    # 14.00. The step back releases it.
+    # One run for both, so that the release (g) sees an integrator held by
+    # the limit (f). 400 W/m2 settles at about 6 A. 1000 W/m2 would give
+    # 14.7 A, and the current loop has to take over and hold 14.00 A.
     settle = settle_frames_for(400.0, 0.0)
     cases.append(Case(
         key="ilimit",
@@ -276,7 +245,7 @@ def build_cases() -> list[Case]:
         irradiance=400.0, temperature=0.0, ambient=25.0,
         settle_frames=settle, disturb_frames=10_000, tail_frames=10_000,
         scenario=make_step(400.0, 1000.0, settle, 10_000),
-        expectation=("guide criteria: regulates at 14.00 A without "
+        expectation=("criteria: regulates at 14.00 A without "
                      "chattering, takeover in a few ms; on release no windup "
                      "overshoot, peak about 12 A against a steady 10"),
         v_batt=20.0,
@@ -284,16 +253,10 @@ def build_cases() -> list[Case]:
     ))
 
     # ---- (f2) the same limit, reached by a ramp --------------------------
-    # The step in (f) is what the criterion names, and it produces a peak
-    # that owes as much to the step being instantaneous as to the converter:
-    # the input capacitor takes the whole irradiance change at once, drives
-    # the inductor, and the current peaks six control periods later, before
-    # any loop could have answered.
-    #
-    # Irradiance does not step. The harshest rate anywhere in this matrix is
-    # the cloud edge at 5 per cent per 10 ms, which is a cloud clearing
-    # rather than a cloud arriving. Same endpoints, same limit, a transient
-    # that could physically happen.
+    # The step in (f) hits C_in all at once and the current peaks six control
+    # periods later, before any loop can act. Since irradiance cannot step,
+    # this repeats (f) with the fastest physical rate in the matrix, the
+    # cloud edge.
     settle = settle_frames_for(400.0, 0.0)
     cases.append(Case(
         key="ilimit_ramp",
@@ -309,14 +272,9 @@ def build_cases() -> list[Case]:
     ))
 
     # ---- (i) the hardware comparator and the fault policy ----------------
-    # The first stimulus that exercises trip, cooldown, retry and latch end
-    # to end. Until now the policy was only ever driven by unit tests that
-    # passed `fault` in as an argument, and that is exactly where
-    # FAULT_COOLDOWN_S sat wrong by a factor of five for weeks.
-    #
-    # Sized in frames, not seconds: the supervisor acts once per thousand
-    # frames, the cooldown is 0.5 s or 5000 frames, and the retry budget is
-    # five, so a full episode through to a latch needs about 30 000.
+    # Trip, cooldown, retry and latch, end to end. With the supervisor acting
+    # once per 1000 frames and a 0.5 s cooldown (5000 frames), five retries
+    # through to a latch need about 30 000 frames.
     settle = settle_frames_for(1000.0, 25.0)
     cases.append(Case(
         key="fault",
@@ -340,11 +298,8 @@ def make_step(low: float, high: float, settle: int,
               high_frames: int) -> Callable:
     """A step up, held, then a step back down.
 
-    A step rather than a ramp because that is what the criterion names, and
-    because the question here is not whether the tracker keeps up. It is
-    whether the current loop takes the duty away from the voltage loop
-    cleanly, holds it, and gives it back without the integrator having wound
-    up in the meantime.
+    Tests whether the current loop takes the duty from the voltage loop
+    cleanly, holds it, and hands it back without windup.
     """
 
     def scenario(n: int, array: PvArray, plant) -> None:
@@ -360,11 +315,7 @@ def make_step(low: float, high: float, settle: int,
 
 def make_ramp_up(low: float, high: float, rate_per_mppt: float,
                  settle: int, up_frames: int, hold_frames: int) -> Callable:
-    """Up at a compounding rate, hold, then back down the same way.
-
-    The mirror of make_ramp. Used where the question is what the current does
-    when the array suddenly has more to give, rather than less.
-    """
+    """Up at a compounding rate, hold, then back down the same way."""
     up_factor = 1.0 / _per_frame(rate_per_mppt)
     down_factor = _per_frame(rate_per_mppt)
 
@@ -385,23 +336,13 @@ def make_battery_short(v_nominal: float, v_shorted: float,
                        settle: int, short_frames: int) -> Callable:
     """Cells shorting inside the pack, then the pack recovering.
 
-    Nothing in steady state reaches the trip: the array delivers 284 W, so
-    at 24 V the bus current tops out near 11.8 A and the current limit is
-    already out of reach. The comparator only earns its place in a
-    transient, and it needs the bus to fall out from under a duty that was
-    right a moment earlier.
+    In steady state nothing reaches the trip (284 W into 24 V is 11.8 A).
+    Two shorted cells take the pack from 24 V to 16 V and leave d*v_pv about
+    8 V above the bus. i_L then rises at about 1.8e5 A/s and reaches 22 A
+    some 58 us after the step, inside one control period.
 
-    An internal short is the honest way to produce that. Two cells taking a
-    6S pack from 24 V to 16 V leaves d*v_pv about 8 V above the bus, which
-    drives the inductor at 1.8e5 A/s: 22 A arrives about 58 us after the
-    step, inside one control period. The current loop runs at 10 kHz and
-    physically cannot answer in time. That is the point of the case.
-
-    A dead short is deliberately not modelled here. With r_batt at 5 mOhm
-    the output node has a 23 us time constant against a 10 us substep, and
-    the integrator diverges rather than the converter. That is a limit of
-    the model, not a result, and pretending otherwise would be reporting an
-    artefact.
+    A dead short is not modelled: the output node time constant would fall
+    below the 10 us substep and the integration diverges.
     """
 
     def scenario(n: int, array: PvArray, plant) -> None:
@@ -416,18 +357,16 @@ def make_battery_short(v_nominal: float, v_shorted: float,
 
 
 def report_current(case: Case, log: list[Sample]) -> dict[str, float]:
-    """Cases (f) and (g), which are about the limit rather than the peak."""
+    """Cases (f) and (g), which test the current limit."""
     engage = log[case.settle_frames:case.settle_frames + case.disturb_frames]
     release = log[case.settle_frames + case.disturb_frames:]
 
-    # Takeover: frames from the step until the current loop first owns the
-    # duty. The flag comes from the firmware, not from inference.
+    # Takeover: frames from the step until the firmware first reports the
+    # current loop in control.
     cc = [s for s in engage if "cc" in s.flags]
     takeover = (cc[0].frame - case.settle_frames) if cc else -1
 
-    # Chattering is the loop handing the duty back and forth. Counting
-    # transitions of the flag measures it directly; a settled handoff shows
-    # one transition, not many.
+    # Chattering shows as repeated transitions of the cc flag.
     transitions = 0
     prev = None
     for s in engage:
@@ -436,18 +375,15 @@ def report_current(case: Case, log: list[Sample]) -> dict[str, float]:
             transitions += 1
         prev = now
 
-    # Regulation is judged over the last half of the engaged window, after
-    # any takeover transient.
+    # Regulation is judged over the second half of the engaged window.
     held = engage[len(engage) // 2:]
     i_held = [s.i_l_true for s in held]
     mean_held = sum(i_held) / len(i_held) if i_held else 0.0
 
     peak_engage = max((s.i_l_true for s in engage), default=0.0)
 
-    # The release is a fall followed by a settle, and the question is whether
-    # anything comes back up afterwards. Measuring from the start of the
-    # window measures the fall, which is not what (g) asks. So: find where
-    # the current bottoms out, and look only after that.
+    # Windup on release shows as a rebound after the current has bottomed
+    # out. Only the frames after the trough are examined.
     steady_release = (sum(s.i_l_true for s in release[-5_000:])
                       / min(5_000, len(release))) if release else 0.0
     if release:
@@ -467,10 +403,9 @@ def report_current(case: Case, log: list[Sample]) -> dict[str, float]:
     print(f"  step              {case.irradiance:.0f} to 1000 W/m2 at frame "
           f"{case.settle_frames}")
     print()
-    # When the current is regulated, which is not the same question as which
-    # loop owns the duty. The cc flag marks d_cc <= d_cv; before that the
-    # voltage loop can be holding the current near the limit on its own, and
-    # here it does. Regulation is what the criterion is about.
+    # Regulated means i_L within 2 per cent of the limit for 200 frames. This
+    # can happen before the cc flag sets (d_cc <= d_cv), because the voltage
+    # loop may already be holding the current near the limit.
     band, hold = 0.02 * 14.0, 200
     regulated = -1
     peak_at = max(range(len(engage)), key=lambda k: engage[k].i_l_true)
@@ -513,21 +448,15 @@ def report_current(case: Case, log: list[Sample]) -> dict[str, float]:
             "overshoot": rebound - steady_release}
 
 
-# The tracker needs this many frames to walk the whole reference range at
-# MPPT_STEP_V, which is the worst case for reconverging after a sweep leaves
-# it somewhere unhelpful: 32 V of range at 0.25 V per 10 ms period. A quiet
-# block shorter than this cannot be called settled.
+# Frames to walk the whole reference range at MPPT_STEP_V (32 V at 0.25 V per
+# 10 ms): the worst case for reconverging after a sweep.
 RECONVERGE_FRAMES = 13_000
 
 
 def _quiet_tail(log: list[Sample]) -> list[Sample]:
     """The last unbroken run of frames with no sweep in progress.
 
-    Averaging over frames that mix sweeping and perturbing reports the mean
-    of a ramp as a settled voltage: case (c) produced 55.2 V and 55.5 V that
-    way, neither of which is a peak on any curve, and the figure moved
-    between 1.4 and 100 per cent of capture purely with where the sweep
-    happened to fall relative to the window.
+    Frames that include part of a sweep would average a ramp.
     """
     end = len(log)
     while end > 0 and "sweeping" in log[end - 1].flags:
@@ -539,13 +468,10 @@ def _quiet_tail(log: list[Sample]) -> list[Sample]:
 
 
 def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
-    """Case (c): which peak the firmware settles on, not just what it lost.
+    """Case (c): which peak the firmware settles on, and what it costs.
 
-    The distinction is the whole point. Two mechanisms can cost power here
-    and they need different answers: the tracker climbing the wrong hill is
-    an algorithm problem, and the global peak sitting below V_REF_MIN_V is a
-    constant problem. A figure that only reports efficiency attributes both
-    to the tracker.
+    Power lost because the global peak is below V_REF_MIN_V is reported
+    separately from power lost by the tracker.
     """
     array = case.array_factory()
     array.irradiance = case.irradiance
@@ -553,9 +479,7 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
     peaks = array.local_maxima(min_prominence_w=5.0)
     p_global, v_global = array.maximum_power()
 
-    # The best the firmware is allowed to reach, given the clamp. Anything
-    # between this and the global peak is the constant's doing, not the
-    # tracker's.
+    # Best power above the V_REF_MIN_V clamp.
     v_curve, i_curve = array._curve()
     p_curve = v_curve * i_curve
     allowed = v_curve >= V_REF_MIN_V
@@ -563,19 +487,16 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
 
     swept = sum(1 for s in log if "sweeping" in s.flags)
     quiet = _quiet_tail(log)
-    # A full sweep is 33 points at MPPT_SWEEP_DWELL tracker periods each.
-    # Requiring one before the quiet block is not pedantry: at a six second
-    # interval the shallow case ran to completion with zero sweeping frames
-    # and the report still called it settled, which would have certified a
-    # run in which the algorithm under test never executed. A long quiet
-    # block is evidence of nothing on its own.
+    # A full sweep is 33 points at MPPT_SWEEP_DWELL (4) tracker periods each.
+    # Without one before the quiet block the sweep was never exercised, and
+    # the run gets no verdict.
     swept_before = sum(1 for s in log[:len(log) - len(quiet)]
                        if "sweeping" in s.flags)
     full_sweep = 33 * 4 * 100
     settled_enough = (len(quiet) >= RECONVERGE_FRAMES
                       and swept_before >= full_sweep)
-    # Fall back to the raw tail only so the run still prints something; the
-    # verdict below says the figure is not to be trusted.
+    # Fall back to the raw tail so that the run still prints. The verdict
+    # then marks the figure as not valid.
     tail = quiet[-5_000:] if quiet else log[-5_000:]
     v_settled = sum(s.v_pv for s in tail) / len(tail)
     p_settled = sum(s.p_array_w for s in tail) / len(tail)
@@ -603,7 +524,6 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
     if nearest:
         print(f"  nearest peak      {nearest[0]:.1f} V, {nearest[1]:.1f} W")
     print()
-    # The two losses, separated.
     lost_clamp = p_global - p_reachable
     lost_track = max(0.0, p_reachable - p_settled)
     print(f"  lost to the clamp {lost_clamp:7.1f} W "
@@ -626,11 +546,8 @@ def report_shading(case: Case, log: list[Sample]) -> dict[str, float]:
     flags = sorted({f for s in log for f in s.flags.split("|") if f})
     print(f"  flags seen        {', '.join(flags)}")
 
-    # Judged on where it landed, not on how much it got. With two peaks of
-    # similar height the tracker can settle on the local one and still score
-    # 99.8 per cent, which is a coincidence of the curve rather than a
-    # success: shade_60_3x28 does exactly that. Comparing voltages says
-    # which hill it climbed.
+    # Judged on voltage, since with two peaks of similar height the tracker
+    # can sit on the local one and still capture 99.8 per cent.
     on_global = (nearest is not None
                  and abs(nearest[0] - v_global) < 1.0
                  and abs(v_settled - v_global) < 2.0)
@@ -693,12 +610,7 @@ def report(case: Case, log: list[Sample]) -> dict[str, float]:
 
 
 def report_fault(case: Case, log: list[Sample]) -> dict[str, float]:
-    """Case (i): the fault policy, end to end, for the first time.
-
-    Everything before this exercised the policy with `fault` passed straight
-    in as an argument. Here the comparator is in the model, the bit travels
-    in the frame, and the supervisor answers on its own timebase.
-    """
+    """Case (i): comparator trip, clear and retry, through the frame flags."""
     trip = next((s for s in log if s.fault_latched), None)
     saw_fault = next((s for s in log if "fault" in s.flags), None)
     latched = next((s for s in log if "latched" in s.flags), None)
@@ -709,8 +621,8 @@ def report_fault(case: Case, log: list[Sample]) -> dict[str, float]:
         if not phases or phases[-1] != s.phase:
             phases.append(s.phase)
 
-    # Each clear shows up as the latch going false while the firmware is
-    # still in fault. Counting them counts the retries actually spent.
+    # Each falling edge of the comparator latch is one clear issued by the
+    # supervisor.
     clears = 0
     prev = False
     for s in log:
@@ -772,19 +684,10 @@ def main() -> int:
         print(f"  {case.frames} frames "
               f"({case.frames / FRAMES_PER_SECOND:.2f} s), "
               f"settling for the first {case.settle_frames}")
-        # Fire one sweep just after settling, leaving the tail free for
-        # the sweep itself plus a quiet block to reconverge in. Derived from
-        # the case because settling times differ by a factor of four across
-        # the six, and a single global interval cannot suit them all: the
-        # quiet block at the end of a run is the remainder of the run length
-        # over the interval, so a longer run moves it rather than growing it.
-        # One sweep per run, placed after settling. The counter is
-        # periodic, so an interval merely larger than settle_frames fires
-        # again later and eats the quiet block: at 22 834 the deep case
-        # swept twice and left 5935 frames. Requiring the second firing to
-        # fall past the end of the run makes the interval half the run
-        # length, which lands the single sweep past settling in every case
-        # and leaves the rest of the tail quiet.
+        # Exactly one sweep per shading run, after settling. Since the sweep
+        # timer is periodic, the interval is at least half the run length.
+        # The second firing then falls past the end and leaves the tail
+        # quiet.
         sweep_ticks = (max(case.settle_frames + 2_000,
                            case.frames // 2 + 1)
                        if case.reporter == "shading" else None)

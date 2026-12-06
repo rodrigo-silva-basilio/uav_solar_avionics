@@ -1,36 +1,18 @@
-"""State-space plant for the hardware-in-the-loop tests.
+"""Averaged plant of the buck stage for the HITL runs.
 
-What this is
-    The converter the firmware thinks it is driving. Three states integrated
-    with RK4 at a fixed step, presenting measurements to the firmware and
-    accepting a duty cycle back, in lock step.
-
-Why not buck_plant
-    src/model/buck_plant holds Vin as a constant parameter, deliberately, to
-    study the open-loop step response. Without V_pv as a state there is no
-    P-V curve, and without a P-V curve there is no maximum for the tracker to
-    find, which is the whole point of the exercise. That module answers a
-    different question and stays as it is.
-
-The states
-    i_L    inductor current [A]
-    v_pv   input capacitor voltage, which is the array terminal voltage [V]
-    v_bus  battery bus voltage [V]
+Three states, integrated with fixed-step RK4 and exchanged with the firmware
+once per control period:
 
     di_L/dt   = (d*v_pv - v_bus - R_L*i_L) / L
     dv_pv/dt  = (i_array(v_pv) - d*i_L) / C_in
-    dv_bus/dt = (i_L - i_load(v_bus)) / C_out
+    dv_bus/dt = (i_L - i_batt(v_bus)) / C_out
 
-    The averaged model: switching ripple is not represented, which is correct
-    here because the firmware samples synchronously at the midpoint of the
-    on-time and therefore sees the average by construction. What the model
-    does not capture is the ripple's effect on the sensors, and that is
-    measured on the bench rather than here.
+src/model/buck_plant holds V_in constant for the open-loop step response.
+Here v_pv has to be a state, otherwise there is no P-V curve and nothing for
+the tracker to find.
 
-Verification
-    test_hitl_plant checks the steady state against the closed-form solution,
-    checks that the operating point sits where the array model says the peak
-    is, and checks that halving the step does not move the answer.
+Switching ripple is not modelled. Since the ADC samples at the middle of
+the on-time, the firmware sees the average anyway.
 """
 from __future__ import annotations
 
@@ -39,32 +21,22 @@ from dataclasses import dataclass, field
 from src.hitl.pv_source import PvArray
 from src.utils.params_h import define as _define
 
-# Parsed rather than copied. A copied constant goes stale in silence, which
-# is exactly what check_constants.py did when it kept reporting the old
-# fault cooldown for a day after the header had changed.
 I_TRIP_A = _define("I_TRIP_A")
 
 
 @dataclass
 class PlantParams:
-    """Values shared with firmware/include/params.h and cv_loop_model.
-
-    The four the firmware also declares are read from params.h, for the
-    reason given at I_TRIP_A: until they were, the plant the tracking figure
-    is measured against could drift from the converter the gains were
-    designed for, and test_shared_constants only watched cv_loop_model.
-    """
+    """Converter values. Those the firmware also uses are read from params.h."""
 
     l_h: float = _define("L_H")
     c_in_f: float = _define("CIN_F")
     c_out_f: float = 470e-6
     r_l_ohm: float = _define("RL_OHM")
-    # The battery is stiff on the timescale of the control loop, so it is
-    # modelled as a voltage source behind a resistance rather than by state
-    # of charge. A HITL run is seconds; the energy model owns the days.
+    # The battery is a voltage source behind a resistance. State of charge
+    # does not move in a HITL run of seconds. The energy model covers it.
     v_batt_v: float = _define("VBUS_V")
     r_batt_ohm: float = 0.05
-    # Not modelled: the body diodes. See the note in _derivatives.
+    # Low-side body diode, used only while the stage is open.
     v_f_body_v: float = 0.9
 
 
@@ -83,26 +55,21 @@ class Plant:
     t_ind_c: float = 25.0
     t_ambient_c: float = 25.0
 
-    # The hardware comparator: COMP1 against a DAC threshold, wired to the
-    # HRTIM fault input. It latches, and it opens the stage without the
-    # firmware taking part. Modelled here rather than left to the firmware
-    # because that is where it lives on the board.
+    # COMP1 against the DAC threshold, wired to the HRTIM fault input. It
+    # latches and opens the stage without the firmware, hence it is modelled
+    # in the plant.
     i_trip_a: float = I_TRIP_A
     fault_latched: bool = False
 
     def __post_init__(self) -> None:
         if self.v_pv == 0.0:
             self.v_pv = self.array.voltage(0.0)
-        # Stage state, set by step(). True by default so anything that
-        # integrates without saying otherwise gets the switching converter.
         self._pwm_on = True
 
     # -- thermal ------------------------------------------------------------
-    # Inductor rise from the datasheet point: 50 K at the 19.3 A rated
-    # current, scaled as current squared. First order lag with a two minute
-    # constant, which is the order of magnitude for a wound component of this
-    # size. Not accurate enough to predict a trip temperature; accurate
-    # enough to exercise the derating path.
+    # Inductor rise of 50 K at the 19.3 A rated current (datasheet), scaled
+    # with I^2, behind a first-order lag of two minutes. Enough to exercise
+    # the derating path, but not to predict a trip temperature.
     I_RATED_A = 19.3
     RISE_AT_RATED_K = 50.0
     TAU_THERMAL_S = 120.0
@@ -121,51 +88,24 @@ class Plant:
                      duty: float) -> tuple[float, float, float]:
         """Averaged derivatives of the three states.
 
-        Deliberately without the body diodes, and the limits of that are
-        worth stating rather than discovering.
-
-        Inside the region the firmware actually operates in, they never
-        conduct: the lower duty limit holds the duty at or above V_bus/V_pv,
-        which is exactly the point of zero inductor current, so the current
-        stays positive and the switch node stays between ground and v_pv.
-        Every test in the HITL matrix runs inside that region.
-
-        Outside it the model is not valid. Driven below the lower limit it
-        reports reverse currents in the hundreds of amps, where the real
-        stage would clamp through Q1's body diode within a volt; and it
-        cannot reproduce the overnight condition, where the bus charges the
-        input capacitor through that diode and leaves VIN near 23 V.
-
-        An attempt to add the diode made this worse rather than better. The
-        averaged model has no switch-node state, so the diode has to be
-        inferred from the sign of the current, and doing that pumped charge
-        into the input capacitor unopposed: v_pv ran to 441 V. Representing
-        it properly needs either the switch node as a state or a
-        switched-mode model, and neither is justified for a region the
-        firmware is built never to enter.
-
-        Consequence for the test matrix: case (e), panel-absent detection,
-        cannot be exercised here. It belongs on the board.
+        While switching, the body diodes are not modelled. The lower duty
+        limit holds d >= V_bus/V_pv, which keeps i_L positive, and they never
+        conduct. Below that limit the model is invalid: it gives reverse
+        currents of hundreds of amps where the real stage would clamp through
+        Q1's body diode, and it cannot show the bus charging C_in at night.
+        Inferring the diode from the sign of i_L without a switch-node state
+        makes v_pv run away. Panel-absent detection (case (e)) is therefore
+        left to the board.
         """
         p = self.params
         if self._pwm_on:
             di = (duty * v_pv - v_bus - p.r_l_ohm * i_l) / p.l_h
             dv_pv = (self.array.current(v_pv) - duty * i_l) / p.c_in_f
         else:
-            # Both switches open, which is not the same circuit as zero duty
-            # and cannot be inferred from it: zero duty has the low side
-            # conducting for the whole period and drives the inductor to
-            # hundreds of amps in reverse, while an open stage offers the
-            # current no path at all.
-            #
-            # This is the one place the low-side body diode has to be
-            # represented, and it is tractable here for the reason it was not
-            # in the switching case: the stage state arrives on the wire from
-            # supervisor_wants_pwm rather than being guessed from the sign of
-            # a current. Any current still flowing freewheels through that
-            # diode and decays; below zero the diode blocks, so it does not
-            # reverse. Nothing draws from the input capacitor, so the array
-            # charges it up to open circuit.
+            # Both switches open. Zero duty would keep the low side on.
+            # Remaining current freewheels through the low-side body diode
+            # and decays to zero, and the diode blocks reverse current. The
+            # stage state comes from the firmware.
             di = ((-v_bus - p.v_f_body_v - p.r_l_ohm * i_l) / p.l_h
                   if i_l > 0.0 else 0.0)
             dv_pv = self.array.current(v_pv) / p.c_in_f
@@ -188,39 +128,33 @@ class Plant:
     def clear_fault(self) -> None:
         """Clear the comparator latch, as hal_fault_clear() does.
 
-        Level-triggered, exactly as the HRTIM fault input is: clearing
-        while the condition persists simply re-latches on the next
-        substep. That is the behaviour the retry policy has to survive.
+        Level-triggered like the HRTIM fault input: if the overcurrent is
+        still there it re-latches on the next substep.
         """
         self.fault_latched = False
 
     def step(self, duty: float, pwm_on: bool = True) -> None:
         """Advance one control period at the given duty.
 
-        `pwm_on` is the state of the output stage, which the duty does not
-        carry: the firmware reports zero duty whenever the stage is open, and
-        the two are different circuits. Defaults to True so every existing
-        check describes the same converter it always did.
+        `pwm_on` is the stage state. The firmware reports zero duty whenever
+        the stage is open, and the two are different circuits.
         """
-        # A latched comparator holds the stage open whatever the firmware
-        # asks for. Note this opens the stage rather than forcing the duty
-        # to zero: zero duty means the low side conducts, which drove the
-        # inductor current to -328 A the first time this was got wrong.
+        # A latched comparator opens the stage, whatever the firmware asks.
+        # Forcing zero duty instead would turn the low side on.
         if self.fault_latched:
             pwm_on = False
         self._pwm_on = pwm_on
         dt = self.dt_s / self.substeps
         for _ in range(self.substeps):
             self._rk4(duty, dt)
-            # Inside the substep, not around the loop: the comparator acts
-            # in under a microsecond and the control period is a hundred.
+            # Checked every substep: the comparator acts in well under a
+            # microsecond, against a 100 us control period.
             if self.i_l > self.i_trip_a:
                 self.fault_latched = True
                 pwm_on = False
                 self._pwm_on = False
             if not pwm_on:
-                # RK4 stages can carry the state a little past zero even
-                # though the derivative is held there. The diode blocks.
+                # RK4 can carry i_L slightly below zero. The diode blocks it.
                 self.i_l = max(self.i_l, 0.0)
             self._thermal_step(dt)
 
@@ -228,12 +162,9 @@ class Plant:
     def measurements(self) -> tuple[float, float, float, float, float]:
         """(v_pv, i_pv, v_bus, i_out, t_ind) as the sensors would report.
 
-        Currents are clamped at zero because the shunt amplifiers have their
-        reference at ground and cannot report a reversed current. That
-        blindness is a real property of the board, not a modelling
-        convenience, and the firmware's lower duty limit exists because of
-        it, so the model has to reproduce it or the limit would never be
-        exercised.
+        Currents are clamped at zero: the shunt amplifiers are referenced to
+        ground and cannot read a reverse current. The firmware's lower duty
+        limit exists because of this, and the model has to reproduce it.
         """
         return (self.v_pv,
                 max(self.array.current(self.v_pv), 0.0),
@@ -266,7 +197,7 @@ if __name__ == "__main__":
             print(f"  {k*0.1:>8.1f}{duty:>8.4f}{plant.v_pv:>9.2f}"
                   f"{plant.i_l:>8.2f}A{plant.v_bus:>8.2f}"
                   f"{plant.array_power_w:>8.1f}W")
-        # crude proportional walk towards the peak, just to exercise the model
+        # A crude proportional walk towards the peak, to exercise the model.
         duty += 2e-5 * (plant.v_pv - v_mpp)
         duty = min(max(duty, plant.params.v_batt_v / plant.v_pv), 0.90)
         plant.step(duty)

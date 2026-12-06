@@ -1,36 +1,18 @@
 """Close the control loop between the plant model and the real firmware.
 
-The firmware binary runs as a subprocess and speaks the frame protocol over
-stdin and stdout. Each frame is one control period: the model sends what the
-sensors would report, the firmware answers with a duty and its state, and the
-model integrates forward. Nothing runs free, so a run costs frames rather
-than seconds.
+The host build of the firmware runs as a subprocess and exchanges frames over
+stdin and stdout, one per control period: the model sends the sensor
+readings, the firmware answers with a duty and its state, and the model
+integrates one period forward. Since the exchange is lock step, every write
+is flushed and every read waits for exactly TX_SIZE bytes. An empty read
+means the firmware has exited.
 
     python -m src.hitl.run_hitl --frames 30000 --irradiance 1000
 
-Why this is not test_protocol with a loop around it. That module sends every
-frame at once and reads the replies afterwards, which is only valid when the
-stimulus does not depend on the reply. Here it does: the duty coming back
-determines the next measurement. So the exchange is lock step, one frame at a
-time, and that brings a failure mode of its own. If both sides wait for each
-other nothing moves and the run hangs forever, which is why every write is
-flushed, every read asks for exactly TX_SIZE bytes, and an empty read is
-treated as the firmware having exited rather than as a short read.
-
-The stage state travels on the wire, and it has to. The firmware reports zero
-duty whenever the stage is open, but zero duty and an open stage are
-different circuits: zero duty has the low side conducting for the whole
-period, while an open stage offers the inductor current no path at all. A
-model given only the duty integrates the first when it should integrate the
-second, and drives the inductor to hundreds of amps in reverse during the
-frames before the supervisor starts. Deriving the stage state in Python from
-the phase would duplicate supervisor_wants_pwm, so the firmware sends it.
-
-Two currents are logged, and the difference between them matters. The
-firmware sees i_out clamped at zero, because the shunt amplifier on the board
-cannot report a reversed current. The plant knows the true i_L. In normal
-operation they agree; where they diverge the converter has left the region
-the model is valid in.
+The stage state (FLAG_PWM_ON) comes from the firmware, since zero duty and
+an open stage are different circuits. Both the sensed i_out (clamped at zero,
+like the board's shunt amplifier) and the true i_L are logged. Where they
+differ, the converter has left the region the plant is valid in.
 """
 from __future__ import annotations
 
@@ -51,21 +33,16 @@ from src.hitl.protocol import (FLAG_FAULT_CLEAR, FLAG_PWM_ON, RX_FLAG_FAULT,
 from src.hitl.pv_source import PvArray
 from src.utils.params_h import define
 
-# Same variable as firmware/Makefile, so a baseline and a candidate build can
-# run side by side without overwriting each other's binary.
+# Same variable as firmware/Makefile.
 BINARY = Path(os.environ.get("PDU_HITL_BIN", "/tmp/pdu_hitl"))
 
-# The control period is 100 us, so one simulated second is ten thousand
-# frames. The supervisor runs at 10 Hz and therefore acts once per thousand,
-# and the tracker at 100 Hz once per hundred. Everything here is dimensioned
-# in frames because there is no wall clock in lock step.
+# One frame is one 100 us control period. The supervisor runs at 10 Hz and
+# the tracker at 100 Hz.
 FRAMES_PER_SECOND = 10_000
 SUPERVISOR_EVERY = 1_000
 MPPT_EVERY = 100
 
-# From params.h, used only to size the settled window and to warn that a run
-# is too short to reach the peak. Read rather than mirrored, so a change to
-# the tracker cannot leave the window sized for the old one.
+# Used to size the settled window and to warn when a run is too short.
 MPPT_STEP_V = define("MPPT_STEP_V")
 V_REF_MIN_V = define("V_REF_MIN_V")
 V_REF_MAX_V = define("V_REF_MAX_V")
@@ -86,8 +63,8 @@ class Sample:
     v_bus: float
     i_out_sensor: float
     i_l_true: float
-    # The comparator latch, as the model holds it. Distinct from the FAULT
-    # flag in `flags`, which is what the firmware made of it a frame later.
+    # Comparator latch in the model. The "fault" entry in `flags` is the
+    # firmware's view of it, one frame later.
     fault_latched: bool
     t_ind_c: float
     irradiance: float
@@ -99,23 +76,14 @@ class Sample:
 
 
 class MaxPowerCache:
-    """Available peak power, by table lookup rather than by sweeping.
+    """Available peak power by table lookup over irradiance.
 
-    array.maximum_power costs a twenty thousand point sweep. Holding the
-    answer until irradiance changes was enough while it only changed once a
-    run, but every stimulus in the matrix moves it continuously, and forty
-    thousand sweeps per run is not affordable.
-
-    What is tabulated is peak power divided by irradiance rather than peak
-    power itself. That ratio runs from about 0.19 W per W/m2 at 100 to 0.28
-    at 1000 and is smooth and almost flat, so linear interpolation between
-    grid points is accurate to the sixth decimal, where interpolating the
-    power directly would lose the fourth. The distinction matters because
-    this is the denominator of the tracking efficiency, and the figure being
-    reported is 99.99 per cent.
-
-    The table is rebuilt if temperature moves, which no case in the matrix
-    does mid-run.
+    A full maximum_power() sweep every frame is too slow, and the stimuli
+    move irradiance every frame. The table holds peak power per unit
+    irradiance (about 0.19 W per W/m2 at 100 W/m2, 0.28 at 1000), which is
+    smooth enough that linear interpolation is accurate to the sixth
+    decimal. This is the denominator of the tracking efficiency. The table
+    is rebuilt if the cell temperature changes.
     """
 
     GRID_POINTS = 193
@@ -129,11 +97,8 @@ class MaxPowerCache:
         self._specific: list[float] = []
 
     def _build(self, temp_c: float) -> None:
-        # Derived from the array being simulated rather than built fresh.
-        # With a uniform array the two are the same; with a shaded one they
-        # are not, and a denominator taken from the uniform curve would put
-        # the tracking figure near 50 per cent with the tracker doing
-        # nothing wrong. This is the denominator of the headline number.
+        # Copy the simulated array so that a shaded array gets its own
+        # curve.
         probe = copy.copy(self._array)
         probe.temperature_c = temp_c
         step = self.GRID_MAX_W / (self.GRID_POINTS - 1)
@@ -141,8 +106,8 @@ class MaxPowerCache:
         self._specific = []
         for g in self._g:
             if g <= 0.0:
-                # Extrapolated from the first real point below, so the ratio
-                # stays finite at the origin instead of dividing by zero.
+                # Placeholder, overwritten with the value at the next grid
+                # point after the loop.
                 self._specific.append(0.0)
                 continue
             probe.irradiance = g
@@ -161,7 +126,7 @@ class MaxPowerCache:
         step = self.GRID_MAX_W / (self.GRID_POINTS - 1)
         i = int(g / step)
         if i >= self.GRID_POINTS - 1:
-            # Above the grid, hold the last ratio rather than extrapolate.
+            # Above the grid, hold the last ratio.
             return self._specific[-1] * g
         frac = (g - self._g[i]) / step
         ratio = self._specific[i] * (1.0 - frac) + self._specific[i + 1] * frac
@@ -169,8 +134,7 @@ class MaxPowerCache:
 
 
 def _read_exact(stream, n: int) -> bytes | None:
-    """Reads on a pipe come back short whenever the writer has not finished.
-    Returns None at end of file, which here means the firmware has died."""
+    """Read exactly n bytes from a pipe, or None at end of file."""
     buf = bytearray()
     while len(buf) < n:
         chunk = stream.read(n - len(buf))
@@ -181,26 +145,13 @@ def _read_exact(stream, n: int) -> bytes | None:
 
 
 def frames_to_reach_peak(array: PvArray) -> int:
-    """How long the tracker needs to walk from its seed down to the peak.
+    """Frames the tracker needs to walk from its seed down to the peak.
 
-    main.c seeds the tracker one step below the panel voltage measured with
-    the stage still open, which is the true open-circuit voltage, and then
-    steps MPPT_STEP_V once per MPPT period. So the distance is Voc - V_mpp,
-    both of which move with irradiance and temperature: at 1000 W/m2 it runs
-    from 7.2 V at -20 degC to 8.5 V at 60.
-
-    An earlier version used V_REF_MAX_V as the start, which was true of the
-    firmware before the seed was fixed. It overstated the walk by half at
-    25 degC, and a settled window that starts too late is as misleading as
-    one that starts too early: it hides whatever the converter does in
-    between.
-
-    This is an upper bound rather than an estimate. Measured against nine
-    runs across the envelope it sits one to two tracker steps beyond the
-    frame where the array first reaches 0.1 per cent of its peak, because
-    the top of the P-V curve is flat enough to be within tolerance before
-    the reference arrives exactly. Erring long by two steps is the right
-    direction for a window meant to exclude the transient.
+    main.c seeds the reference one MPPT_STEP_V below the open-circuit voltage
+    measured before the stage starts, then moves one step per MPPT period.
+    This is an upper bound: across the envelope it is one to two tracker
+    steps later than the frame where the array first comes within 0.1 per
+    cent of its peak, because the top of the P-V curve is flat.
     """
     voc = array.voltage(0.0)
     seed = min(max(voc - MPPT_STEP_V, V_REF_MIN_V), V_REF_MAX_V)
@@ -221,8 +172,8 @@ def run(frames: int,
     """Exchange `frames` frames with the firmware and return the log.
 
     `scenario` is called once per frame as scenario(frame, array, plant) and
-    may move irradiance or temperature. It is the hook the stimulus matrix
-    will use; leaving it None gives a constant condition run.
+    may change irradiance, temperature or the battery voltage. None gives a
+    run at constant conditions.
     """
     if not BINARY.exists():
         raise SystemExit(f"{BINARY} not built. Run: make -C firmware")
@@ -231,9 +182,9 @@ def run(frames: int,
         irradiance=irradiance, temperature_c=temperature_c)
     array.irradiance = irradiance
     array.temperature_c = temperature_c
-    # The battery voltage is a parameter because the current limit is out of
-    # reach at 24 V: the array cannot deliver 14 A into a charged pack
-    # anywhere in the envelope. Cases (f) and (g) run at the 6S floor.
+    # The battery voltage is a parameter because at 24 V the array cannot
+    # reach the 14 A limit anywhere in the envelope. Cases (f) and (g) run
+    # at the 6S floor of 20 V.
     plant = Plant(array=array, params=PlantParams(v_batt_v=v_batt_v),
                   t_ambient_c=ambient_c)
     plant.t_ind_c = ambient_c
@@ -245,19 +196,13 @@ def run(frames: int,
     log: list[Sample] = []
     started = time.monotonic()
 
-    # stderr goes to a file rather than a pipe on purpose: the firmware writes
-    # diagnostics there, and a pipe nobody drains fills up and deadlocks the
-    # writer as surely as a missing flush would.
-    # A few-second run cannot reach a ten minute interval, so a stimulus
-    # may shorten it. Derived from the case rather than tried by hand: the
-    # quiet block at the end of a run is the remainder of the run length
-    # over the interval, so lengthening a run moves that block instead of
-    # growing it, and no single global value suits cases whose settling
-    # times differ by a factor of four.
+    # A run of a few seconds never reaches the ten-minute sweep interval. A
+    # stimulus can shorten it through the environment (see hal_hitl.c).
     child_env = dict(os.environ)
     if sweep_interval_ticks:
         child_env["HITL_SWEEP_INTERVAL_TICKS"] = str(sweep_interval_ticks)
 
+    # stderr goes to a file: an undrained pipe would fill and deadlock.
     with open(stderr_path, "wb") as errf, \
             subprocess.Popen([str(BINARY)],
                              stdin=subprocess.PIPE,
@@ -271,9 +216,8 @@ def run(frames: int,
                     scenario(n, array, plant)
 
                 v_pv, i_pv, v_bus, i_out, t_ind = plant.measurements()
-                # The comparator lives on the board, so the model owns it
-                # and the firmware only observes. Same discipline as
-                # pwm_on: nothing is inferred from the duty.
+                # The comparator is hardware. The model owns the latch and
+                # the firmware only sees the flag.
                 rx_flags = RX_FLAG_FAULT if plant.fault_latched else 0
                 proc.stdin.write(
                     pack_measurements(n & 0xFFFF, v_pv, i_pv, v_bus,
@@ -293,8 +237,7 @@ def run(frames: int,
 
                 pwm_on = bool(reply.flags & FLAG_PWM_ON)
 
-                # Level-triggered, as the HRTIM fault input is: clearing
-                # while the condition persists simply re-latches.
+                # Level-triggered: re-latches if the overcurrent persists.
                 if reply.flags & FLAG_FAULT_CLEAR:
                     plant.clear_fault()
 
@@ -339,11 +282,9 @@ def run(frames: int,
 def tracking_efficiency(log: list[Sample], skip: int = 0) -> float:
     """Energy captured over energy available, by frame count.
 
-    `skip` drops the opening transient. While the stage is off, and while the
-    tracker is still walking down from its starting reference, the converter
-    is genuinely away from the peak, and counting that against the tracker
-    measures startup rather than tracking. Both figures are reported because
-    they answer different questions.
+    `skip` drops the opening frames, where the stage is still off or the
+    tracker is still walking down from its seed. Counting those would
+    measure start-up.
     """
     window = log[skip:]
     if not window:
@@ -388,9 +329,8 @@ def summarise(log: list[Sample], settled_from: int | None = None) -> None:
           f"{settled_from}")
 
     if reversed_frames:
-        # While switching, the plant has no body diodes, so anything below
-        # zero is outside the region it models. A statement about validity,
-        # not a fault.
+        # With no body diodes in the switching plant, negative i_L is outside
+        # its valid region. Not a fault.
         worst = min(s.i_l_true for s in reversed_frames)
         print(f"  [!] inductor current went negative on "
               f"{len(reversed_frames)} frames, minimum {worst:.2f} A.")
@@ -410,23 +350,11 @@ def write_csv(log: list[Sample], path: Path) -> None:
                   "t_ind_c",
                   "irradiance", "p_array_w", "p_available_w", "phase",
                   "flags", "isr_cycles"]
-        # Formatting is not checked here and has bitten once. Irradiance
-        # was written at one decimal, which is finer than the step at 1000
-        # W/m2 and coarser than it at 100: the same compounding ramp came
-        # out smooth in one run and as stairs in the other, and any analysis
-        # that classified frames by whether irradiance changed counted a
-        # quarter of the real ones. The tracking figures were never
-        # affected, since power is written at four decimals, but three
-        # separate readings of the ramp were wrong before that showed up.
-        # The smallest step in the matrix is the manoeuvre at 0.0026 per
-        # cent per frame, or 2.6 mW/m2 at 100 W/m2.
+        # Irradiance needs six decimals: the smallest per-frame step in the
+        # stimuli is 2.6 mW/m2 (the manoeuvre at 100 W/m2).
         #
-        # This header, the row built below and the Sample fields are three
-        # copies of one truth. Per-column formatting is why the lists are
-        # written out rather than generated, but nothing enforced that they
-        # agreed, and a column added to Sample alone would have shifted
-        # every value silently. That is the shape of defect that had
-        # check_constants.py reporting a stale cooldown for a day.
+        # The columns are listed by hand for per-column formatting and are
+        # checked against Sample.
         expected = [f.name for f in fields(Sample)]
         if header != expected:
             raise SystemExit(
@@ -462,8 +390,7 @@ def main() -> int:
                     temperature_c=args.temperature)
     p_peak, v_peak = probe.maximum_power()
     walk = frames_to_reach_peak(probe)
-    # The stage is off until the supervisor first runs, and the tracker only
-    # starts walking after that.
+    # The stage stays off until the first supervisor call.
     needed = SUPERVISOR_EVERY + walk
 
     print(f"binary   {BINARY}")

@@ -1,31 +1,13 @@
-"""The array under non-uniform illumination, for the HITL plant.
+"""Array under non-uniform illumination, for HITL case (c).
 
-Why this exists
-    pv_source models one uniform string, which has a single maximum and is
-    the right model for every case in the matrix except (c). Under partial
-    shading the bypass diodes put steps in the I-V curve and therefore
-    several maxima in the P-V curve, and perturb and observe climbs the
-    nearest hill rather than the highest one.
+Under partial shading the bypass diodes put steps in the I-V curve and
+several maxima in the P-V curve. pdu_shading studies that curve with an
+idealised P&O. This class presents the same cell model and bypass topology
+to the HITL plant, so that the compiled firmware can be run against it. It
+has the same interface as pv_source.PvArray.
 
-    pdu_shading already answers what the curve looks like and where a P&O
-    run on a static curve settles. What it cannot answer is what the
-    firmware does, because it runs its own idealised tracker rather than
-    the compiled one. This class is the bridge: the same cell model and the
-    same bypass topology, presented through the interface the plant
-    integrates against.
-
-What is shared, and what is not
-    The fitted single-diode cell model comes from pdu_shading, imported
-    rather than restated, so there is one cell model in the project. The
-    temperature shift is applied here the same way pv_source applies it,
-    on both the current and the voltage path through one property, because
-    an earlier version of pv_source corrected only one and the reference
-    peak stopped agreeing with the curve the plant presented.
-
-Limitation, declared
-    Reverse breakdown of a shaded cell is not modelled, in line with
-    pdu_shading. The bypass diode exists to keep the array out of that
-    region and the model assumes it succeeds.
+As in pdu_shading, reverse breakdown of a shaded cell is not modelled: the
+bypass diodes are assumed to keep every cell out of that region.
 """
 from __future__ import annotations
 
@@ -41,10 +23,8 @@ from src.hitl.pv_source import DV_DT_V_PER_C, STC_IRRADIANCE, STC_TEMP_C
 class ShadedPvArray:
     """N cells in series under a per-cell illumination profile.
 
-    `irradiance` scales the whole profile, so a scenario can move a cloud
-    across a wing that is already non-uniform. `profile` carries the shape
-    and is normalised to a peak of one, which keeps the two independent:
-    changing the shading pattern does not silently change the light level.
+    `profile` is the shape, normalised to a peak of one, and `irradiance`
+    scales it. The shading pattern and the light level stay independent.
     """
 
     SWEEP_POINTS = 4000
@@ -79,10 +59,7 @@ class ShadedPvArray:
     def photocurrent(self) -> float:
         """Short-circuit current of the brightest cell [A].
 
-        The string cannot deliver this: it is limited by its worst cell in
-        each group, or by whatever survives the bypass. It is here because
-        the interface calls for it and because it is the right upper bound
-        for a current sweep.
+        An upper bound for the string current.
         """
         return CELL_ISC * self.irradiance / STC_IRRADIANCE
 
@@ -114,12 +91,10 @@ class ShadedPvArray:
         self._v = voltages
 
     def _index(self) -> None:
-        """Derived lookups, once per curve rather than once per call.
+        """Lookups for current(), computed once per curve.
 
-        current() runs forty times a frame (four RK4 stages, ten substeps),
-        and it used to argsort the 4000-point curve and scan it for its
-        extremes on every call. The values are identical; only the work
-        moved.
+        Since current() is called forty times per frame (four RK4 stages,
+        ten substeps), the sort is not repeated there.
         """
         v, i = self._v, self._i
         order = np.argsort(v)
@@ -142,46 +117,30 @@ class ShadedPvArray:
     def current(self, v_terminal: float) -> float:
         """Array current [A] at a terminal voltage [V].
 
-        Interpolated on the sampled curve rather than solved, because with
-        bypass diodes the curve is piecewise and has no closed inverse.
-
-        Bounded past open circuit for the same reason pv_source is: the
-        plant transiently visits voltages the array cannot hold, and the
-        integrator crossing that region needs a monotonic function rather
-        than an exponential running away. Ten times the short-circuit
-        current is a numerical guard, not a model of forward conduction.
+        Interpolated on the sampled curve, which with bypass diodes is
+        piecewise and has no closed-form inverse. Clamped at -10*Isc past
+        open circuit, as in pv_source.
         """
         v, i = self._curve()
         floor = -10.0 * self.photocurrent
         v_oc = self._v_oc
         if v_terminal >= v_oc:
-            # Past open circuit the diode conducts hard and the current runs
-            # away exponentially. The plant transiently visits voltages the
-            # array cannot hold, so this follows pv_source rather than
-            # extrapolating the local slope: a slope taken from a curve that
-            # is already flat near Voc gives a weak reverse current, which
-            # does not oppose the input capacitor charging and lets v_pv run
-            # to hundreds of volts. Same numerical guard, same floor.
-            #
-            # The exponential is per group, since a bypassed group clamps at
-            # the diode drop and does not conduct in reverse; using the
-            # brightest group is the conservative choice.
-            # The curve is sampled in increasing current, so open circuit
-            # is at index 0 and not at the end: i[-1] is near Isc. Taking
-            # the wrong end left the current pinned at +Isc above Voc, which
-            # is the array delivering power it does not have.
+            # Past open circuit, continue with the diode exponential as
+            # pv_source does. At Voc each cell's diode carries its own
+            # photocurrent, and the exponential in the excess voltage is
+            # scaled by that instead of I_SAT. The brightest cell gives the
+            # stiffest (conservative) slope. The curve is sampled in
+            # increasing current, with open circuit at index 0.
             k_oc = self._k_oc
             excess = (v_terminal - v_oc) / self.n_cells
             arg = excess / (N_IDEALITY * VT)
             if arg > 30.0:
                 return floor
-            out = float(i[k_oc]) - I_SAT * (np.exp(arg) - 1.0)
+            out = float(i[k_oc]) - self.photocurrent * (np.exp(arg) - 1.0)
             return out if out > floor else floor
         if v_terminal <= self._v_min:
-            # Below the sampled range the string is effectively shorted, so
-            # the current is the one at minimum voltage. Held rather than
-            # extrapolated: nothing in the converter goes there, and a
-            # monotonic constant is what an integrator crossing needs.
+            # Below the sampled range the string is effectively shorted: hold
+            # the current at minimum voltage. The converter never goes here.
             return self._i_at_v_min
         return float(np.interp(v_terminal, self._v_sorted, self._i_sorted))
 
@@ -197,9 +156,7 @@ class ShadedPvArray:
     def maximum_power(self, n_points: int | None = None) -> tuple[float, float]:
         """Global peak power [W] and the voltage it occurs at [V].
 
-        The global one, deliberately. This is the denominator the tracker is
-        scored against, and the whole question case (c) asks is whether the
-        firmware settles somewhere else.
+        This is the denominator of the tracking efficiency in case (c).
         """
         v, i = self._curve()
         p = v * i
@@ -208,11 +165,9 @@ class ShadedPvArray:
 
     # -- for reporting -----------------------------------------------------
     def local_maxima(self, min_prominence_w: float = 1.0) -> list[tuple]:
-        """Peaks in the P-V curve, as (voltage, power), brightest last.
+        """Peaks in the P-V curve, as (voltage, power), in order of voltage.
 
-        What makes case (c) a case is that there is more than one. Reporting
-        them lets the run say which one the firmware found rather than only
-        how much it lost.
+        Lets case (c) report which peak the firmware settled on.
         """
         v, i = self._curve()
         p = v * i

@@ -1,6 +1,6 @@
 """Checks on the array model used by the HITL plant.
 
-    PYTHONPATH=src/analysis python -m src.hitl.test_pv_source
+    PYTHONPATH=. python -m src.hitl.test_pv_source
 """
 from __future__ import annotations
 
@@ -26,11 +26,7 @@ def test_reproduces_the_datasheet() -> None:
 
 
 def test_the_curve_closes_on_itself() -> None:
-    """current(voltage(i)) must return i, on both paths and at temperature.
-
-    An earlier version applied the temperature shift to one path only, so the
-    reference peak disagreed with the curve the plant presented.
-    """
+    """current(voltage(i)) must return i, including away from 25 degC."""
     print("consistency of the two paths")
     for temp in (0.0, 25.0, 60.0):
         a = PvArray(temperature_c=temp)
@@ -63,17 +59,16 @@ def test_irradiance_scales_the_current() -> None:
 
 
 def test_beyond_open_circuit_is_bounded() -> None:
-    """The plant transiently visits voltages the array cannot hold, and an
-    unclamped exponential overflows before the answer means anything."""
+    """Past open circuit the current must be bounded and monotonic."""
     print("out of range")
     a = PvArray()
     check(a.current(80.0) < 0.0, "current reverses past open circuit")
     check(a.current(200.0) >= -10.0 * a.photocurrent - 1e-6,
           "and is bounded well beyond it")
-    # The clamp must not introduce a step: an integrator crossing the region
-    # would otherwise see the current jump by orders of magnitude.
+    # No step at the clamp, or the integrator would see a jump.
     samples = [a.current(v) for v in range(58, 400, 2)]
-    check(all(b <= p + 1e-9 for p, b in zip(samples, samples[1:])),
+    pairs = zip(samples, samples[1:], strict=False)
+    check(all(b <= p + 1e-9 for p, b in pairs),
           "and falls monotonically into the clamp")
 
 

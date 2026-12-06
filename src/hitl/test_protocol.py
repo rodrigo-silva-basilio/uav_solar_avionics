@@ -1,14 +1,9 @@
-"""Round-trip a frame through the firmware to confirm both sides agree.
+"""Round-trip frames through the firmware binary to check the protocol.
 
-The layouts are declared twice, in C and in Python, which is the kind of
-duplication that fails quietly: a padding byte on one side shifts every field
-after it, and the result reads as a plant behaving impossibly rather than as
-a framing error.
+The layout is declared in C and in Python. Driving the real binary checks
+padding, endianness and field order as well as the sizes.
 
-This drives the real binary rather than checking struct sizes, so it catches
-alignment, endianness and field order together.
-
-    python -m src.hitl.test_protocol
+    PYTHONPATH=. python -m src.hitl.test_protocol
 """
 from __future__ import annotations
 
@@ -19,11 +14,8 @@ from pathlib import Path
 
 from src.hitl.protocol import RX_SIZE, TX_SIZE, pack_measurements, unpack_reply
 
-# The supervisor runs at 10 Hz against a 100 us control period, so it acts
-# once per thousand frames. Nothing in the state machine can be observed in
-# fewer, and the panel-absent hold of five seconds takes fifty supervisor
-# calls, which is fifty-one thousand frames counting precharge. That is the
-# price of lock step: with no wall clock, simulated seconds cost frames.
+# The supervisor runs at 10 Hz, once per thousand 100 us frames. The
+# five-second panel-absent hold takes fifty supervisor calls.
 SUPERVISOR_EVERY = 1000
 ABSENT_FRAMES = 50 * SUPERVISOR_EVERY
 
@@ -80,7 +72,7 @@ def test_supervisor_reaches_running() -> None:
 
 def test_darkness_stops_the_stage() -> None:
     """Below the panel-absent thresholds the converter should shut down."""
-    print("panel detection")  # takes ~55k frames; see SUPERVISOR_EVERY
+    print("panel detection")  # about 55 000 frames
     lit = 3 * SUPERVISOR_EVERY
     frames = [pack_measurements(n, 48.0, 5.85, 24.0, 6.1, 40.0)
               for n in range(lit)]
@@ -92,8 +84,7 @@ def test_darkness_stops_the_stage() -> None:
 
 
 def test_cold_start_sits_on_the_lower_limit() -> None:
-    """From a zeroed integrator, V_bus/V_pv binds before the loop has any
-    authority, which is why the flag exists."""
+    """From a zeroed integrator the V_bus/V_pv lower limit binds first."""
     print("cold start")
     frames = [pack_measurements(n, 48.0, 5.85, 24.0, 6.1, 40.0)
               for n in range(4 * SUPERVISOR_EVERY)]

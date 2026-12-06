@@ -1,10 +1,5 @@
 """Checks on the HITL plant, against closed-form answers where they exist.
 
-A plant model that integrates smoothly and produces plausible numbers is the
-most dangerous kind of wrong: nothing fails, and every result downstream is
-quietly off. These check against solutions that can be written down rather
-than against the model's own output.
-
     PYTHONPATH=. python -m src.hitl.test_hitl_plant
 """
 from __future__ import annotations
@@ -32,12 +27,7 @@ def settle(plant: Plant, duty: float, seconds: float = 0.5) -> None:
 
 
 def test_steady_state_matches_the_closed_form() -> None:
-    """At a fixed duty the plant must land where the algebra says.
-
-    Three equations, no integration: the array current equals the input
-    current, the inductor equation balances, and the battery takes what is
-    left.
-    """
+    """At a fixed duty the three steady-state balances must hold."""
     print("steady state against algebra")
     for duty in (0.48, 0.50, 0.52):
         plant = Plant()
@@ -79,12 +69,7 @@ def test_power_conservation() -> None:
 
 
 def test_operating_point_can_reach_the_peak() -> None:
-    """The duty that holds V_mpp must produce the array's peak power.
-
-    This checks the plant against the array model rather than against itself:
-    if the two disagreed, the tracker would be scored against a peak the
-    plant cannot present.
-    """
+    """The duty that holds V_mpp must give the array's peak power."""
     print("the peak is reachable")
     for irradiance in (1000.0, 400.0, 100.0):
         array = PvArray(irradiance=irradiance)
@@ -124,12 +109,7 @@ def test_integration_has_converged() -> None:
 
 
 def test_sensors_cannot_report_reverse_current() -> None:
-    """The shunt amplifiers sit at ground reference and clamp at zero.
-
-    This is a property of the board, not a modelling convenience: the
-    firmware's lower duty limit exists precisely because of it, so a model
-    that reported negative current would let that limit go untested.
-    """
+    """The ground-referenced shunt amplifiers read zero for reverse current."""
     print("sensor blindness to reverse current")
     plant = Plant()
     settle(plant, 0.50, 0.5)
@@ -166,11 +146,9 @@ def test_thermal_rise_matches_the_datasheet() -> None:
 def test_open_circuit_and_darkness() -> None:
     """Degenerate conditions must stay finite and physical.
 
-    Darkness does not collapse v_pv to zero, which was the naive expectation.
-    With no array current the input node settles wherever d*v_pv equals v_bus,
-    because the capacitor has nothing discharging it. On the real board the
-    body diodes would pull it to roughly v_bus minus a drop, and the model
-    does not have them: see the note in Plant._derivatives.
+    In darkness v_pv settles where d*v_pv = v_bus, since nothing discharges
+    C_in. On the board the body diodes would hold it near v_bus. The
+    switching plant does not model them (see Plant._derivatives).
     """
     print("degenerate conditions")
     plant = Plant()
@@ -179,12 +157,9 @@ def test_open_circuit_and_darkness() -> None:
           "zero duty leaves the array at open circuit",
           f"{plant.v_pv:.2f} V")
 
-    # The comparator is out of the way here on purpose. Starting at zero
-    # volts into a 24 V bus at a fixed duty is an LC ring, and its return
-    # swing passes 22 A: on the board the comparator would trip, and it
-    # would be right to. The firmware never commands this region -- the
-    # dynamic lower duty limit exists to keep it out -- so what is under
-    # test here is the equations, not the protection.
+    # Comparator disabled: starting from zero volts at a fixed duty rings
+    # the LC past 22 A. The firmware never commands this (the lower duty
+    # limit prevents it). Only the equations are under test here.
     for duty in (0.4, 0.5, 0.6):
         dark = Plant(array=PvArray(irradiance=0.0), i_trip_a=math.inf)
         settle(dark, duty, 0.2)
@@ -195,12 +170,7 @@ def test_open_circuit_and_darkness() -> None:
 
 
 def test_hardware_comparator() -> None:
-    """COMP1 against the DAC threshold, wired to the HRTIM fault input.
-
-    It latches and it opens the stage without the firmware taking part, so
-    the model has to reproduce both. The retry policy in the supervisor is
-    written against this behaviour and cannot be exercised without it.
-    """
+    """COMP1 trip: latches, opens the stage, re-latches if cleared too early."""
     print("hardware comparator")
     plant = Plant()
     settle(plant, 0.50, 0.2)
@@ -222,22 +192,12 @@ def test_hardware_comparator() -> None:
 
 
 def test_poles_match_the_control_model() -> None:
-    """The last independent check: does this plant have the poles the
-    control column designed against?
+    """The plant's poles against src/analysis/cv_loop_model.py.
 
-    Everything else here tests the plant against itself or against algebra
-    taken from the same three equations. This compares it with a separate
-    description of the same converter -- src/analysis/cv_loop_model.py --
-    written for a different purpose and never reconciled with it. Two
-    descriptions of one circuit that nobody cross-checks is documented debt;
-    this pays it.
-
-    The control model has two states, v_pv and i_L, with the bus assumed
-    stiff. This plant has three. So the check is twofold: two of the three
-    eigenvalues must be the LC pair the control model predicts, and the
-    third -- the bus -- must sit far enough away that treating it as stiff
-    was fair. If the second half fails, the phase margins are describing a
-    converter that does not exist.
+    The control model has two states (v_pv, i_L) and a stiff bus. This plant
+    has three. Two of the linearised eigenvalues must match the LC pair of
+    the control model, and the third (the bus) must be far enough away to
+    justify treating the bus as stiff.
     """
     print("poles against the control model")
 
@@ -268,17 +228,11 @@ def test_poles_match_the_control_model() -> None:
     g = -(base.array.current(base.v_pv + h)
           - base.array.current(base.v_pv - h)) / (2 * h)
 
-    # Denominator of P(s) in cv_loop_model, with Y(s) = s*CIN.
-    #
-    # Two versions of it, and the difference is the finding. cv_loop_model
-    # assumes a stiff bus, so the inductor branch carries R_L alone. It is
-    # not stiff at the LC resonance: 1/(w*C_out) is 0.32 ohm there against
-    # r_batt at 0.05, so the battery resistance dominates the bus impedance
-    # and the branch really carries R_L + r_batt, which is 3.2 times more
-    # resistive damping.
-    #
-    # So the plant is checked against the augmented model, and the stiff-bus
-    # one is checked for being conservative rather than for being right.
+    # Denominator of P(s) in cv_loop_model, with Y(s) = s*CIN. With a stiff
+    # bus the inductor branch carries R_L alone, but at the LC resonance
+    # 1/(w*C_out) is 0.32 ohm against r_batt = 0.05 ohm, and the branch
+    # effectively carries R_L + r_batt. The plant is compared with that
+    # augmented model. The stiff-bus model only has to be conservative.
     def wn_zeta(r):
         a2 = m.L * m.CIN
         a1 = m.CIN * r + g * m.L

@@ -1,14 +1,8 @@
-"""Frame format shared with the firmware.
+"""Frame format shared with the firmware, mirroring hitl_protocol.h.
 
-Mirrors firmware/include/hitl_protocol.h. The two sides run in lock step:
-the model sends measurements, the firmware answers with a duty cycle, and
-nothing consults a clock. Line rate therefore affects how long a run takes
-and nothing else.
-
-Layouts are declared twice, once here and once in C, which is exactly the
-duplication that goes wrong quietly. test_protocol checks the sizes agree and
-round-trips a frame through the firmware to confirm the fields land where
-both sides expect.
+The two sides run in lock step: the model sends measurements, the firmware
+answers with a duty cycle, and no clock is involved. test_protocol
+round-trips frames through the binary to check both layouts agree.
 """
 from __future__ import annotations
 
