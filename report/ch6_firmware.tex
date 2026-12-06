@@ -1,10 +1,11 @@
 \chapter{Firmware}
 \label{ch:firmware}
 
-This chapter describes how the firmware is structured and how its control
-layer, tracker and supervisor are implemented. It then covers the hardware
-abstraction layer of the board and its verification on a development board,
-and ends with the automated checks applied to the firmware.
+The structure of the firmware and the implementation of its control layer,
+tracker and supervisor are described first. The chapter then covers the
+hardware abstraction layer of the board and its verification on a
+development board, and ends with the automated checks applied to the
+firmware.
 
 \section{Structure}
 \label{sec:fw-structure}
@@ -205,8 +206,8 @@ high-side driver is charged before the converter starts switching, and the
 running state follows. The supervisor returns to stop when the array becomes
 absent, and moves to fault after a hardware trip or an overtemperature.
 
-As noted in Section~\ref{sec:testability}, the supervisor measures time by
-counting its own calls. Its timing is therefore deterministic and can be
+The supervisor measures time by counting its own calls
+(Section~\ref{sec:testability}). Its timing is therefore deterministic and can be
 tested on a host computer, independently of the timer in the abstraction
 layer. This method also avoids the wrap of the microsecond counter of the
 abstraction layer, \texttt{hal\_micros()}, which is 32 bits wide and wraps
@@ -413,8 +414,6 @@ was analyzed. This failure mode did occur during the project, in an
 auxiliary script that copied constants instead of reading them, and the
 script was changed to read each value from its source.
 
-In the closed-loop simulation of Chapter~\ref{ch:testbench}, four defects
-were found that the automated tests then in place had not detected (three in
-the firmware and one in the interface with the plant model).
-Section~\ref{sec:defects} discusses these defects and the limitations of unit
-testing.
+The closed-loop simulation of Chapter~\ref{ch:testbench} later exposed four
+defects that had passed these checks. They are discussed in
+Section~\ref{sec:defects}, together with the limitations of unit testing.
