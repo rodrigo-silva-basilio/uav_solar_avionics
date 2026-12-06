@@ -1,165 +1,234 @@
-\chapter{Closed-loop testbench}
+\chapter{Closed-loop simulation}
 \label{ch:testbench}
 
-\section{Classification of the testbench}
+This chapter describes the closed-loop simulation environment used to
+validate the firmware and the results obtained with it. These cover the
+tracking efficiency under different illumination conditions, the effect of
+partial shading and of the bypass diode configuration and the defects found
+during the tests. Finally, the chapter gives the execution time of the
+control routine, measured separately on a microcontroller, and the
+limitations of the simulation environment.
+
+\section{Classification of the simulation environment}
 \label{sec:classification}
 
-By the taxonomy of Section~\ref{sec:validation} this arrangement is
-software-in-the-loop with production firmware. The firmware is the production
-code, compiled without alteration to its logic, but it executes on a host
-machine as an ordinary process; the plant is a model in Python, and the two
-communicate over standard input and output.
+According to the classification of Section~\ref{sec:validation}, the
+environment is a software-in-the-loop setup. The firmware is the production
+code, compiled without changes to its logic, but it runs as an ordinary
+process on a host computer. The plant is a Python model, and the two
+programs communicate through standard input and output.
 
-The distinction from processor-in-the-loop is stated because it separates
-what each measurement proves. This testbench proves that the logic is
-correct. A separate measurement on the target processor, reported in
-Section~\ref{sec:timing}, proves that it fits in the available time. Naming
-both by one term would lose that separation.
+The simulation verifies the logic of the firmware, while the execution time
+of the control routine was measured separately on a microcontroller
+(Section~\ref{sec:timing}). Only a processor-in-the-loop test, in which the
+firmware runs on the target processor, would verify the arithmetic and data
+types of the real processor. No such test was carried out in
+this work.
 
-The comparison with the local precedent must be made with the same care. In
-this research group, Athayde et al.\ implemented estimators and controllers
-on a microcontroller and validated them in a hardware-in-the-loop
-scenario~\cite{athayde2024a}, then in flight~\cite{athayde2024b}. That work
-sits one level above this one on the taxonomy, and the difference is stated
-here so that the comparison is not read as an equivalence. The trade is
-explicit: one
-level lower in the taxonomy, in exchange for a non-linear closed-loop plant
-model that a programmed supply does not reproduce, and against which the true
-instantaneous maximum is known analytically and not inferred.
+Athayde et al. implemented estimators and
+controllers on a microcontroller and validated them in a setup that they
+call hardware-in-the-loop~\cite{athayde2024a}, and later in
+flight~\cite{athayde2024b}. In that setup the code runs on the
+microcontroller itself and the plant is simulated on a computer. Since the
+firmware also runs on the computer here, the environment of this work is one
+level below. In return, it uses a non-linear closed-loop model of the array,
+which a programmable DC supply cannot reproduce, and the maximum power at
+each instant is known exactly from the model.
 
 \section{Architecture}
 \label{sec:hitl-arch}
 
-The plant model holds three states and is integrated on the host. The
-firmware runs as a separate process. At each frame the plant sends its
-measurements, the firmware executes one control step and returns a duty
-cycle, and the plant integrates forward.
+The plant model has three states (the inductor current, the array voltage
+and the bus voltage) and is integrated on the host computer with the
+fourth-order Runge-Kutta method. Ten integration substeps are taken per
+control period of \SI{100}{\micro\second}. Its counterpart, the firmware, runs as a separate
+process. At each time step, the plant sends its measurements, the firmware
+executes one control step and returns the duty cycle and a set of status
+flags, and the plant advances by one step.
 
-The central architectural decision is that the exchange is lock-stepped. The
-firmware does not run in real time and is not required to: each frame
-completes only when both sides have completed it. This makes runs exactly
-reproducible, which is the property that permits two algorithms, or one
-algorithm under two conditions, to be compared at all, and it is the property
-that outdoor measurement cannot provide.
+Both processes run in lock-step. The firmware does not run in real time, and
+each step ends only when both sides have completed it. Each simulation can
+therefore be repeated exactly. This is necessary to compare two algorithms,
+or one algorithm under two conditions, and it cannot be achieved in outdoor
+tests.
 
-The plant models sensor blindness deliberately. A model in which the firmware
-sees quantities the hardware cannot measure would validate a controller that
-cannot exist.
+Only the quantities that the real sensors can measure are passed to the
+firmware, in the form in which those sensors would report them. A reverse
+inductor current, for example, is reported as zero, as it is by the output
+current sensor on the board. Otherwise the simulation could validate a
+controller that relies on information not available in the real system.
 
 \section{Tracking efficiency}
 \label{sec:tracking-eff}
 
-Tracking efficiency is the ratio of power actually captured to the maximum
-power available at the same instant. It enters the energy budget of
-Chapter~\ref{ch:energy-model} multiplicatively, is stated by no datasheet,
-and is a property of the algorithm and the system together, and not of any
-component.
+The tracking efficiency is the ratio between the energy extracted from the
+array and the energy available at the maximum power point, both integrated
+over the test window. It enters the energy budget of
+Chapter~\ref{ch:energy-model} as a multiplicative factor and is not given in
+datasheets, since it depends on the algorithm and on the system as a whole.
 
-It cannot be measured outdoors, for the reason given in
-Section~\ref{sec:validation}, and it cannot be measured against a programmed
-supply, which has no current-voltage characteristic and therefore no maximum
-against which to form the ratio. Against this plant the maximum is known
-analytically at every step.
+As explained in Section~\ref{sec:validation}, this quantity cannot be
+measured outdoors under repeatable conditions, and measuring it in the
+laboratory would require a programmable photovoltaic array simulator. In the
+simulation, the maximum power at each step is known exactly from the model.
+It is obtained from a \num{20000}-point sweep of the array characteristic,
+tabulated as the ratio of maximum power to irradiance and interpolated at
+each step. Interpolation introduces an error only in the sixth decimal place
+of that ratio.
+
+Each test is evaluated over two windows: the settled window before the
+stimulus (\emph{Settled} column of Table~\ref{tab:tracking}) and the window
+in which the stimulus is applied (\emph{Under stimulus} column). The
+\emph{Worst instant} column gives the minimum of the instantaneous ratio
+between the two powers.
+
+In steady state, perturb and observe tracking oscillates between three
+levels of the reference, in a cycle of four tracker periods. Because of this cycle, the
+result of a stimulus depends on its phase at the instant the stimulus
+begins. For this reason, each case was repeated eight times, with the start
+of the stimulus
+shifted from 0 to \SI{35}{\milli\second} in steps of \SI{5}{\milli\second}
+(a complete cycle). Table~\ref{tab:tracking} gives the range obtained. The
+settled window was measured once the tracker had fully settled, more than
+\SI{1}{\second} after start-up.
 
 \begin{table}[htbp]
 \centering
-\caption{Measured tracking efficiency by condition. The labels are those
-of the stimulus matrix; case (c) is the partial-shading case, reported in
-Section~\ref{sec:shading} against capture rather than efficiency, and case
-(d2) is the contaminated run of Section~\ref{sec:contamination}.}
+\caption{Tracking efficiency by condition. The letters follow the internal
+numbering of the test cases, and the \emph{Settled} column refers to the
+settled window before the stimulus of each case. Case (c), partial shading,
+is reported in Section~\ref{sec:shading} in terms of capture. Ranges were
+obtained with eight start phases of the stimulus. The rates of change of
+irradiance at the start of each stimulus are given in brackets, and the EN
+50530 standard uses ramps of 0.5 to
+\SI{100}{\watt\per\meter\squared\per\second}.}
 \label{tab:tracking}
-\begin{tabular}{@{}l c c c@{}}
+\small
+\begin{tabular}{@{}p{5.6cm} c c c@{}}
 \toprule
 Condition & Settled & Under stimulus & Worst instant \\
 \midrule
-(a) manoeuvre at \SI{30}{\degree\per\second} & \SI{99.96}{\percent} & \SI{99.76}{\percent} & \SI{98.53}{\percent} \\
-(b) cloud edge, \SI{5}{\percent} per \SI{10}{\milli\second} & \SI{99.96}{\percent} & \SI{96.24}{\percent} & \SI{70.23}{\percent} \\
-(d) manoeuvre at \SI{100}{\watt\per\meter\squared} & \SI{99.80}{\percent} & \SI{99.81}{\percent} & \SI{98.79}{\percent} \\
-(d3) cloud edge at \SI{100}{\watt\per\meter\squared} & \SI{99.80}{\percent} & \SI{98.24}{\percent} & \SI{90.34}{\percent} \\
+(a) maneuver at \SI{30}{\degree\per\second} (\SI{260}{\watt\per\meter\squared\per\second}) & \SI{99.99}{\percent} & 99.72 to \SI{99.76}{\percent} & 98.46 to \SI{98.53}{\percent} \\
+(b) cloud edge, \SI{5}{\percent} per \SI{10}{\milli\second} (\SI{5000}{\watt\per\meter\squared\per\second}) & \SI{99.99}{\percent} & 89.36 to \SI{96.24}{\percent} & 66.4 to \SI{70.8}{\percent} \\
+(d) maneuver at \SI{100}{\watt\per\meter\squared} (\SI{26}{\watt\per\meter\squared\per\second}) & \SI{99.99}{\percent} & 99.77 to \SI{99.81}{\percent} & 98.75 to \SI{98.83}{\percent} \\
+(d3) cloud edge at \SI{100}{\watt\per\meter\squared} (\SI{500}{\watt\per\meter\squared\per\second}) & \SI{99.99}{\percent} & 98.21 to \SI{99.71}{\percent} & 90.3 to \SI{97.3}{\percent} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Correction of the low-irradiance measurement}
+\subsection{Cloud edges and tracker drift}
 \label{sec:contamination}
 
-The low-irradiance cloud-edge case exists in two versions and the difference
-inverts the conclusion drawn from it.
+In the cloud edges, the behavior of the tracker was observed directly by
+comparing the voltage reference with the maximum power voltage throughout
+the test. While the irradiance falls, every tracker period sees the power
+decrease, whatever the direction of the perturbation, and reverses direction.
+As a result, the reference stays close to its initial value
+(\SI{48.5}{\volt} in case (b)) while the maximum power voltage falls to
+\SI{42.6}{\volt}. At the end of the fall, the instantaneous efficiency is
+between 70 and \SI{73}{\percent}.
 
-The first version floors the irradiance at
-\SI{15}{\watt\per\meter\squared} and returns \SI{93.93}{\percent}. Compared
-against the \SI{96.24}{\percent} of case (b), this appeared to show that low
-irradiance costs 2.31 percentage points, attributable to the voltage loop
-being slower there.
+While the irradiance rises, every period sees the power increase and keeps
+the direction it had. Therefore, the reference drifts monotonically. If that
+direction was upwards, the reference follows the rising maximum power voltage with a small lead. If it was downwards, the
+reference moves away from it, and in case (b) it reaches \SI{33.0}{\volt}
+while the maximum lies at \SI{48.4}{\volt}. This is the behavior under
+varying irradiance described in Section~\ref{sec:mppt-review}, and it makes
+the result bimodal: 95.96 to \SI{96.24}{\percent} in four of the eight
+phases and 89.36 to \SI{89.64}{\percent} in the other four.
 
-That reading is an artefact. At a \SI{15}{\watt\per\meter\squared} floor the
-run enters a sensor-resolution plateau: the power difference between two
-tracking steps falls below what the tracker can measure, which is the
-limitation of Section~\ref{sec:plateau} and not slowness of the loop. The
-second version floors the irradiance at
-\SI{50}{\watt\per\meter\squared}, removing the artefact, and returns
-\SI{98.24}{\percent}.
+Case (d3) applies the same relative rate from
+\SI{100}{\watt\per\meter\squared}, with the floor at
+\SI{50}{\watt\per\meter\squared}, and shows the same split, between 98.21
+and \SI{99.71}{\percent}. In an identical test with the floor at
+\SI{15}{\watt\per\meter\squared}, the maximum power voltage at the floor is
+\SI{30.8}{\volt}, next to the lower limit of the reference. During the rise
+the reference drifted to that limit and stayed at \SI{30}{\volt} while the
+maximum rose to \SI{36.4}{\volt}. This gave 93.44 to
+\SI{94.04}{\percent}. Because this test measures mainly the effect of the limit, it is not used in
+the comparison.
 
-The corrected comparison inverts the narrative. Against the
-\SI{96.24}{\percent} of case (b) at full sun, low irradiance does not cost
-more; it costs less, by 2.00 percentage points. The mechanism is that the
-same fractional irradiance rate corresponds to a smaller absolute power slew
-at low irradiance, so the tracker falls behind by less.
+Falls of the same depth (down to half the initial irradiance) and the same
+relative rate were also applied at each combination of irradiance and
+temperature tested (1000 and \SI{100}{\watt\per\meter\squared}, 25 and
+\SI{60}{\celsius}). In every combination, the result runs from 98.1 to
+\SI{98.8}{\percent} in some phases and from 99.7 to \SI{99.8}{\percent} in
+others. Thus, the difference between
+cases (b) and (d3) is due to the depth of the fall, with no separable effect
+of irradiance. A single result from each case could suggest the opposite,
+because of the effect of the phase.
 
-The episode is recorded because its lesson is methodological. A surprising
-result must be traced to its measurement setup before it is propagated, and
-this one had already reached two guides and a draft of this report before the
-floor was examined.
-
-\subsection{Comparison against the literature}
+\subsection{Comparison with the literature}
 \label{sec:lit-comparison}
+
+Table~\ref{tab:lit-compare} compares the losses obtained with the values
+published in the literature and summarized in Table~\ref{tab:po-losses}.
 
 \begin{table}[htbp]
 \centering
-\caption{Measured losses against the published range of
+\caption{Tracking losses obtained, against the published values of
 Table~\ref{tab:po-losses}.}
 \label{tab:lit-compare}
-\begin{tabular}{@{}l c l@{}}
+\begin{tabular}{@{}p{0.56\textwidth} c l@{}}
 \toprule
 Condition & Tracking loss & Source \\
 \midrule
-Ideal logic, uniform irradiance & \SI{0.1}{\percent} & \cite{martinezlopez2022} \\
-This work, settled, uniform & \SI{0.04}{\percent} & measured \\
-EN 50530 dynamic, real converter & \SI{1.7}{\percent} & \cite{ishaque2013} \\
-This work, manoeuvre at \SI{30}{\degree\per\second} & \SI{0.24}{\percent} & measured \\
-Field, broken cloud & \SI{3.5}{\percent} & \cite{hohm2003} \\
-This work, cloud edge at full sun & \SI{3.76}{\percent} & measured \\
-This work, cloud edge at low irradiance & \SI{1.76}{\percent} & measured \\
+Algorithm with ideal converter, monthly mean & up to \SI{0.1}{\percent} & \cite{martinezlopez2022} \\
+This work, uniform, settled & \SI{0.01}{\percent} & simulated \\
+EN 50530 dynamic (0.5 to \SI{100}{\watt\per\meter\squared\per\second}), real converter with array simulator & \SI{1.7}{\percent} & \cite{ishaque2014} \\
+This work, maneuver at \SI{30}{\degree\per\second} (26 to \SI{260}{\watt\per\meter\squared\per\second}) & 0.19 to \SI{0.28}{\percent} & simulated \\
+This work, cloud edge at low irradiance (\SI{500}{\watt\per\meter\squared\per\second}) & 0.3 to \SI{1.8}{\percent} & simulated \\
+This work, cloud edge at full sun (\SI{5000}{\watt\per\meter\squared\per\second}) & 3.8 to \SI{10.6}{\percent} & simulated \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Every measured value falls inside the published range, which was the
-condition on which the premise of Section~\ref{sec:window-sweep} was
-assessed. The agreement with the field measurement of Hohm and Ropp is
-close and was not sought: a field measurement under broken cloud in 2003
-gives \SI{3.5}{\percent} and a closed-loop simulation with production
-firmware in 2026 gives \SI{3.76}{\percent}, by entirely independent routes.
+The settled loss, \SI{0.01}{\percent}, is below the monthly loss of up to
+\SI{0.1}{\percent} computed by Martinez Lopez et al.\ for the algorithm with
+an ideal converter. With a rate between 0.26 and 2.6 times the fastest
+EN 50530 ramp, the maneuver loses 0.19 to \SI{0.28}{\percent}, below the
+\SI{1.7}{\percent} obtained with that standard. However, cloud edges are five
+to fifty times faster than the ramps of the standard and have no published
+counterpart. At full sun their loss reaches \SI{10.6}{\percent} during the
+stimulus, through the drift described in Section~\ref{sec:contamination}.
+Since these edges last seconds, their effect on the energy of the window
+depends on how often they occur, which is not known.
 
-\section{Partial shading and bypass topology}
+Except for the stimuli faster than the standard, all the results lie above
+the value of 0.98 used in Equation~\eqref{eq:loss-chain}. Up to the rate of
+the maneuver, they also lie above the lower end of the band of 0.96 to 0.99
+assigned to \etatrack{} in Section~\ref{sec:sensitivity}. The effect of that
+band on the unmet energy is small compared with that of the mission window
+and of the year (Section~\ref{sec:window-sweep}).
+
+\section{Partial shading and bypass configuration}
 \label{sec:shading}
 
 Assumption A1 of Chapter~\ref{ch:energy-model} excludes partial shading from
-the energy budget. Its effect on the tracker is quantified here, and the
-result is that the effect depends less on the tracking algorithm than on how
-the string is wired.
+the energy budget. This section quantifies its effect on the tracker, which
+depends on the bypass configuration and on the tracking algorithm together.
 
-The reference platform has three spanwise panels with dihedral on the outer
-two, so a roll places the three panels at three discrete illumination levels.
-Two bypass groupings were compared: the committed grouping of two groups of
-42 cells, which splits the string down the aircraft centreline so that each
-group spans one outer panel plus half the centre panel, and an alternative of
-three groups of 28 aligned with the panels.
+The reference platform has three panels along the span, with dihedral on the
+two outer ones. During a roll, the panels therefore receive different levels
+of illumination. The shading model used in this section assumes three panels
+of equal span, with 28 cells each.
+
+Two bypass configurations were compared. In the initial configuration, two
+groups of 42 cells divide the string along the centerline of the aircraft,
+and each group covers one outer panel and half of the center panel. The second uses three groups of 28 cells, one per
+panel of the model. Each configuration was tested with perturb and observe
+tracking alone and with the global sweep described in
+Section~\ref{sec:sweep}, which periodically scans the voltage reference range
+for the global maximum. Table~\ref{tab:shading} gives the results with the
+global sweep.
 
 \begin{table}[htbp]
 \centering
-\caption{Capture of the global maximum under partial shading, by bypass
-topology and shading depth.}
+\caption{Capture of the global maximum under partial shading with the global
+sweep, by bypass configuration and shading depth. The outer panel irradiance
+is relative to that of the other panels. The loss to the clamp is the
+difference between the power of the global maximum and that of the highest
+maximum within the voltage reference range.}
 \label{tab:shading}
 \begin{tabular}{@{}c c c c@{}}
 \toprule
@@ -175,77 +244,199 @@ Outer panel irradiance & Grouping & Lost to the clamp & Capture \\
 \end{tabular}
 \end{table}
 
-Under the committed grouping and deep shading, the global maximum lies at
-\SI{23.8}{\volt}, below the lower reference clamp, and is therefore
-unreachable. The tracker settles on the best peak it is permitted to reach
-and captures \SI{44.8}{\percent} of the global maximum, losing
-\SI{55.2}{\percent} to the clamp rather than to the algorithm: tracking loss
-is zero in every case in the table, and the entire loss is structural.
+With the initial configuration, at the two deepest shading levels the global
+maximum is at \SI{23.8}{\volt}, below the lower limit of the voltage
+reference. This limit, \SI{30}{\volt}, follows from the duty-cycle headroom
+of the buck converter with the battery charged, and no tracking algorithm can
+reach a maximum below it. Under deep shading, the tracker settles on the best
+peak within its range and captures \SI{44.8}{\percent} of the global maximum.
+Since the tracking loss with the global sweep is zero in every case in the
+table, the loss of \SI{55.2}{\percent} is caused by the reference limit.
 
-Aligning the bypass groups with the panels removes the effect completely. The
-global maximum then lies at \SI{31.9}{\volt}, above the clamp, and capture is
-\SI{100}{\percent} in all three depths.
+With three groups of 28 cells, the global maximum is at \SI{31.9}{\volt} at
+the test temperature, above the limit. With the global sweep, the capture is
+then \SI{100}{\percent} at all three shading levels. Without the sweep, the
+tracker settles on the first peak it finds while descending from the
+open-circuit voltage, and the capture is \SI{99.8}{\percent} at 0.60,
+\SI{73.7}{\percent} at 0.44 and \SI{33.4}{\percent} at 0.20.
 
-\subsection{Coupling of the sweep to the bypass topology}
+At higher cell temperatures the global maximum moves down. With the outer
+panel at 0.44 or 0.20 and the cells at \SI{45}{\celsius}, it falls to
+\SI{30.0}{\volt} (\SI{175.1}{\watt}), and at \SI{60}{\celsius} to
+\SI{28.6}{\volt} (\SI{166.3}{\watt}), below the \SI{30}{\volt} limit. In that
+case the tracker stays at the limit, on the flank of the same peak, and
+extracts \SI{162.5}{\watt} (\SI{97.7}{\percent} of the global maximum),
+against \SI{45}{\percent} with two groups of 42.
+
+Three panels of equal span follow the reference aircraft, whose
+\SI{5.69}{\meter} wing is made of three pieces of similar span, with dihedral
+on the two outer ones~\cite{oettershagen2017}. The modules of 12, 20 and 12
+cells per row of Section~\ref{sec:camber} do not coincide with these pieces.
+The dihedral is at the joints between pieces, the modules cross the joints,
+and the illumination levels during a roll follow the pieces. As the actual
+division of the 84 cells among the pieces depends on the position of the
+joints, unequal divisions were also analyzed, with aligned groups from 27,
+30 and 27 to 24, 36 and 24 cells. A larger center group raises the global
+maximum, to 32.5 to \SI{34.2}{\volt} at \SI{25}{\celsius} and 29.1 to
+\SI{30.7}{\volt} at \SI{60}{\celsius}. The conclusion above holds for all of
+them, with the equal division as the least favorable case.
+
+\subsection{Global sweep}
 \label{sec:sweep}
 
-A global sweep was implemented, periodically traversing the reference range
-to locate the global maximum rather than the nearest local one. It costs the
-energy foregone while sweeping and occupies between 15 and \SI{20}{\percent}
-of frames in the runs above.
+The global sweep scans the voltage reference range, from 62 to
+\SI{30}{\volt}, in 33 points spaced \SI{1}{\volt} apart, and holds each point
+for four tracker periods. Perturb and observe tracking then refines the
+maximum found. Each sweep lasts \SI{1.33}{\second} and is repeated every
+\SI{600}{\second} (\SI{0.22}{\percent} of the time). As noted in
+Section~\ref{sec:tracker}, the sweep is periodic because the only quantity
+available to the firmware is the power, which cannot tell a drop caused by
+shading apart from one caused by a cloud. In the tests, the interval was
+shortened so that there was exactly one sweep per case.
 
-The two results must be read together and neither is meaningful alone. The
-sweep locates the global maximum, but a maximum below the clamp cannot be
-reached however well it is located; the aligned topology places the maximum
-above the clamp, but a hill-climbing tracker without a sweep still settles on
-whichever peak it encounters first. The conclusion of this section is
-therefore a statement about the pair, and quoting either result on its own
-would misstate it.
+Since the array keeps delivering power at each point of the sweep, only part
+of the energy that the tracker would have harvested during that interval is
+lost. The measured cost over the seven-day window is 4.1 to
+\SI{6.6}{\watt\hour}, depending on the year, or about \SI{31}{\percent} of
+that energy. The captures in Table~\ref{tab:shading} are measured after
+settling and do not include this cost.
 
-\section{Timing on the target}
+For the chordwise camber loss (Section~\ref{sec:camber}), computed with the
+aircraft level, perturb and observe tracking loses 1.6 to
+\SI{4.3}{\watt\hour} over the window, depending on the year. In every year
+the sweep recovers less energy than it consumes (net balances of $-2.4$ to
+\SI{-3.3}{\watt\hour}). The sweep is intended mainly for spanwise mismatch,
+caused by roll or by local shadow, and roll alone rarely creates that
+mismatch.
+
+A continuous orbit at \SI{20}{\degree} of bank was considered, with a
+uniformly distributed heading and the hourly direct and diffuse radiation of
+the window. One panel then falls below 0.44 of the irradiance of another for
+1.5 to \SI{1.9}{\percent} of the sunlit time in 2016 and 2017 (0.6 to
+\SI{0.7}{\percent} of the energy). In 2020 this never happens, because
+diffuse radiation evens out the panels. Therefore, the gain of the sweep
+depends mainly on local shadow, whose frequency is set by the geometry of each
+aircraft. On AtlantikSolar, the shadow of the tail on the wing occurred up to
+a solar elevation of about \SI{19}{\degree} and reduced the power by less
+than \SI{10}{\percent}~\cite{oettershagen2017b}.
+
+The two measures act on different limitations, and in the cases tested
+neither of them changes the power extracted from the array on its own. The sweep alone does not change the capture of the
+initial configuration, because it scans only the reference range and the
+global maximum lies below it. Three groups of 28 cells without the sweep give
+the same power as the initial configuration (\SI{137.8}{\watt} at 0.44 and
+\SI{62.5}{\watt} at 0.20). With both measures, the power extracted under
+deep shading rises from \SI{62.5}{\watt} to
+\SI{186.9}{\watt}.
+
+\section{Execution time on the microcontroller}
 \label{sec:timing}
 
-The control routine was measured on the target processor with the cycle
-counter, separately from the testbench, because this is the quantity the
-software-in-the-loop arrangement cannot establish.
+The execution time of the control routine was measured with the cycle
+counter on an STM32G474RE (Nucleo board), with the production clock and
+memory configuration: \SI{170}{\mega\hertz}, flash memory with four wait
+states, prefetch and both caches enabled. This measurement was made
+separately from the simulation, since the software-in-the-loop setup cannot
+provide it.
 
-The control step consumes 133 cycles typically and 207 in the worst case, or
-\SI{1.22}{\percent} of the control period at \SI{170}{\mega\hertz}. The
-figure is the control step alone and excludes the hardware abstraction calls
-that surround it.
+Typically, the control step takes 133 cycles, and 207 in the worst case,
+which is \SI{1.22}{\percent} of the \num{17000} cycles of the
+\SI{100}{\micro\second} control period. This value is the worst case of the
+control routine alone and does not include the calls to the hardware
+abstraction layer around it.
 
 \section{Defects found}
 \label{sec:defects}
 
-The testbench identified four firmware defects that neither static analysis
-nor the automated unit checks then in place had detected. All four are
-defects of interaction between modules, and none was detectable by a module
-test however well written.
+The simulation revealed four defects that the automated tests available
+at the time had not detected. Three were in the firmware and one in the
+interface between the firmware and the plant model. The first three were
+found with the same test (a cold start from open circuit) and result from
+the interaction between modules. Each function did what its specification
+stated, and the defect lay in the way the functions combined. The fourth is
+an omission, found with the hardware trip test.
 
-Three were exposed by a single stimulus, the cold start from open circuit.
-The tracker seed was set to the maximum reference voltage, which lies above
-the true open-circuit voltage across most of the envelope, so the tracker
-began outside the characteristic. The inversion rule inverted on equality
-even when the measured power was zero on both sides, which is the case
-discussed in Section~\ref{sec:plateau}. A duty-zero condition was misread,
-making the start non-deterministic.
+The first defect was in the interface with the model. With
+the power stage switched off, the abstraction layer used in the simulation
+(\texttt{hal\_hitl.c}) sent the plant a zero duty cycle, which the plant
+interpreted as the low-side switch conducting for the whole period. Thus, the
+inductor current reached \SI{-328}{\ampere}. A power stage status flag
+(\texttt{pwm\_on}), transmitted at every step, corrected the defect by
+letting the plant represent the open stage as a separate circuit.
 
-The fourth was exposed by the hardware trip stimulus. The fault-clear
-function was declared in the abstraction header, implemented as an empty
-body, and never called by anyone. Since the fault input latches, any fault,
-however transient, consumed the entire retry budget and ended latched, and
-the transition to the stopped state was unreachable code in hardware.
+The second defect was in the initialization of the tracker, which started
+from the maximum reference voltage, \SI{62}{\volt}. Since the open-circuit
+voltage of the array ranges from \SI{52.2}{\volt} at \SI{60}{\celsius} to
+\SI{64.3}{\volt} at \SI{-20}{\celsius}, this reference is below it only at
+the cold end of the envelope. Above the open-circuit voltage, the voltage
+loop drives the duty cycle to its lower limit, where the current is zero, and
+the power is zero on both sides of every perturbation. The system then sits
+in a stable equilibrium at zero power, and the converter extracts no energy
+from the array. To correct the defect, the tracker is now initialized with
+the measured array voltage minus one perturbation step.
 
-That stimulus also quantified the latency of the fault path. Between the comparator disabling the power stage and the supervisor observing
-it, 972 frames elapse, or \SI{97}{\milli\second}.
+The third defect was in the direction rule of the tracker, which reversed on
+equal power even when the measured power was zero on both sides
+(Section~\ref{sec:plateau}). Rounding errors broke the tie, which made the
+start-up non-deterministic. At \SI{999}{\watt\per\meter\squared} the tracker
+left the stall after about \SI{0.27}{\second} of simulated time, and at
+\SI{1000}{\watt\per\meter\squared} after about \SI{0.61}{\second}. This
+defect was corrected by keeping the direction when both power readings are below the
+threshold $P_{\mathrm{zero}}$. After the correction, current starts to flow
+after the same time (about \SI{0.17}{\second}) at 999, 1000 and
+\SI{1001}{\watt\per\meter\squared}.
 
-\section{Scope and limitations of the testbench}
+In the fourth defect, the function that clears the latched fault,
+\texttt{hal\_fault\_clear()}, was declared in the abstraction layer header but
+had an empty body and was never called. Because the fault input is latched,
+any fault, however short, used up all the rearm attempts and shut the
+converter down permanently, and the transition to the stopped state could
+never be reached on the hardware. This defect could not be detected by the unit tests,
+which received the fault as an argument and never needed to clear it. As a correction, the supervisor now issues a clear request once per
+episode and only checks on the next cycle whether the condition persists. For
+the board, \texttt{hal\_fault\_clear()} has since been implemented and
+checked on a development board (Section~\ref{sec:hal-verification}), and the
+supervisor behavior built on it has been verified in simulation.
+
+The trip test was also used to measure the latency of the fault path.
+Between the comparator disabling the power stage and the supervisor detecting
+the fault, \SI{97}{\milli\second} elapse. During this interval the firmware
+keeps computing a duty cycle for an open stage, which is why the control
+loops and the tracker are reinitialized at each rearm.
+
+\section{Scope and limitations}
 \label{sec:hitl-limits}
 
-Conversion efficiency is not measured, the plant having no loss model of the
-real power stage; it is the subject of Chapter~\ref{ch:bench}. Analogue noise,
-quantisation and switching ripple are absent, which is limitation L7 of
-Section~\ref{sec:limitations} and the reason the values of
-Table~\ref{tab:tracking} bound the algorithm against its own plant rather
-than the assembled system. Thermal behaviour and hardware failure modes are
-outside the model entirely.
+The simulation cannot be used to evaluate the conversion efficiency, because
+the plant model does not include switching losses and lumps the conduction
+losses into a single resistance $R_L$. This efficiency is to be measured as
+described in Chapter~\ref{ch:bench}.
+
+Analog noise, quantization and switching ripple are not modeled, which
+corresponds to limitation L7 of Section~\ref{sec:limitations}. Therefore, the values in
+Table~\ref{tab:tracking} describe the performance of the algorithm
+on its own plant model. Their applicability to the complete system will be
+assessed in the closed-loop tests of Section~\ref{sec:closed-loop-bench}.
+
+Further limitations of the model affect particular cases. The overcurrent
+comparator is evaluated at each \SI{10}{\micro\second} substep, whereas on
+the board it responds in less than \SI{1}{\micro\second}. In the trip test,
+this overestimates the peak fault current by about \SI{1.3}{\ampere}
+(\SI{23.29}{\ampere} in the model against about \SI{22.2}{\ampere} estimated
+for the board). Body diodes of the transistors are represented only with the
+stage open. With the stage switching, they do not conduct in the region where
+the firmware operates, because the lower duty-cycle limit prevents the
+current from reversing. Outside that region, the model is not valid.
+Absent-array detection cannot be tested either, because the plant does not
+represent the path through which, at night, the battery charges the input
+capacitor through the body diode of the high-side device. The corresponding
+logic is verified by the unit tests of the supervisor
+(Section~\ref{sec:fw-verification}).
+
+The inductor thermal model is of first order and was calibrated against the
+datasheet. At \SI{19.3}{\ampere} it gives a temperature rise of
+\SI{49.97}{\kelvin}, against the \SI{50}{\kelvin} given by the manufacturer.
+It is sufficient to exercise the thermal current derating. Trip temperatures
+cannot be predicted with it and will be determined in the thermal tests of
+Section~\ref{sec:thermal}. Hardware failures, such as a dry joint or a wrong
+component, are outside the scope of the model.

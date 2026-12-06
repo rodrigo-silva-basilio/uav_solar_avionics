@@ -1,111 +1,319 @@
-% =====================================================================
-% Chapter 8 - Bench characterisation
-%
-% THIS CHAPTER CONTAINS NO RESULTS. It is the measurement protocol,
-% written before the bench session so that the session is spent
-% executing rather than designing. Every results table is present with
-% its predicted column filled and its measured column empty.
-%
-% Do not submit with the tables empty. Either fill them or move the
-% chapter to further work.
-% =====================================================================
-\chapter{Bench characterisation}
+% Chapter 8 - Experimental characterization
+\chapter{Experimental characterization}
 \label{ch:bench}
 
-\begin{quote}
-\itshape
-This chapter states the measurement protocol and the predictions against
-which the measurements will be compared. The measured columns are empty at
-the time of writing; the converter has been fabricated and the
-characterisation is pending.
-\end{quote}
+This chapter describes the experimental work on the converter, whose printed
+circuit board has been manufactured, assembled and brought up. What can be
+tested is limited by the equipment available. Within these limits, the
+chapter covers the bring-up of the board, the calibration of its voltage
+channels and the first switching of the power stage at reduced voltage and
+without load, each with the design values it is checked against.
 
-\section{Objectives of the characterisation}
+Efficiency, plant validation, closed-loop and thermal tests require a load,
+oscilloscope probes or a frequency response analyzer. For this reason, they
+are defined as a protocol, together with the values predicted for them.
+Safety rules and the limitations of the experimental work close the
+chapter.
+
+\section{Objectives}
 \label{sec:bench-purpose}
 
-Chapter~\ref{ch:energy-model} carries two factors that are declared rather
-than measured: the conversion efficiency of Section~\ref{sec:conv-track}, at
-0.97, and the mismatch allowance of Section~\ref{sec:mismatch}. The second
-cannot be established before the wing is built. The first is the subject of
-this chapter, together with the validation of the plant model of
-Section~\ref{sec:plant}, whose series resistance was derived and not
-measured.
+Several factors of the energy model in Chapter~\ref{ch:energy-model} were
+estimated and have not been measured (limitation L3 in
+Section~\ref{sec:limitations}). Mismatch and curvature can only be
+determined once the wing is built. The conversion efficiency of
+Section~\ref{sec:conv-track}, taken as 0.97 as a design estimate, can be
+measured on the board, and its measurement is the main objective of the
+characterization. A second objective is to validate the plant model of
+Section~\ref{sec:plant}, whose series resistance was calculated but not
+measured. Before either is possible, the bring-up tests must show that the
+board powers up, runs the firmware, measures correctly and switches safely.
 
-The scale of what is at stake should be stated first, because it determines
-how much apparatus is justified. From Table~\ref{tab:factors}, conversion
-efficiency carries an amplitude of \SI{114}{\watt\hour} against
-\SI{239}{\watt\hour} for the largest uncertainty and \SI{1886}{\watt\hour}
-for the mission window. No measurement in this chapter can invert the
-feasibility verdict. What they do is close premises and demonstrate that the
-column can characterise the hardware it designed.
+According to Table~\ref{tab:factors}, the conversion efficiency has an effect
+of \SI{115}{\watt\hour} on the unmet energy, compared with
+\SI{186}{\watt\hour} for the largest model uncertainty and
+\SI{1999}{\watt\hour} for the mission window. The measurements are therefore
+not expected to change the amplitude of the results. Their purpose is to
+replace estimated values with measured ones and to verify the models used in
+the design. On its own, the
+conversion efficiency at the unfavorable end of its band does not change
+the persistence result of any year. Combined with other unfavorable
+uncertainties, however, it can change that of the 2016 and 2017 windows,
+which lie close to the limit (limitation L9).
 
-\section{Ratio measurement and its uncertainty}
+\section{Equipment and test plan}
+\label{sec:test-plan}
+
+For the tests, the equipment of the FST Lisboa team is available: a
+floating 0 to \SI{30}{\volt}, 0 to \SI{5}{\ampere} power supply with
+current limit, an oscilloscope without probes and hand-held multimeters.
+There is no electronic load or other usable load, no access to the
+laboratory of the Department of Electrical and Computer Engineering (DEEC)
+and no photovoltaic cells available. The firmware is programmed and debugged
+through the serial-wire debug connector of the board, with the ST-LINK probe
+of a Nucleo-G474RE development board. Table~\ref{tab:test-plan} lists, for
+each test, the equipment required and whether it can be carried out under these
+conditions.
+
+\begin{table}[htbp]
+\centering
+\caption{Tests, required equipment and feasibility with the equipment
+available.}
+\label{tab:test-plan}
+\begin{tabular}{@{}p{4.6cm} p{4.6cm} p{4.2cm}@{}}
+\toprule
+Test & Required equipment & Feasible \\
+\midrule
+Auxiliary supply and microcontroller bring-up & supply, multimeter, debug probe & yes \\
+Calibration of the voltage channels & supply, multimeter & yes \\
+Calibration of the current channels & supply, load, multimeter & offsets only (the gains require a load) \\
+First switching without load & supply, multimeter & yes \\
+Dead time at the gate of Q2 & oscilloscope and probe at windows 6 and 7 & no \\
+Step response of the input node, without and with damping & oscilloscope and probes & no \\
+Efficiency sweep & supply up to \SI{58}{\volt}, load of about \SI{300}{\watt} & no \\
+Closed-loop tests & load in constant-voltage mode & no \\
+Thermal test & load for the output power & no \\
+Tracking efficiency & array simulator or photovoltaic cells & no \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Bring-up of the assembled board}
+\label{sec:bringup}
+
+The bring-up follows the order of
+Tables~\ref{tab:bringup-aux} to~\ref{tab:bringup-switch}, and each stage is
+only powered once the stage that supplies it has been checked. The board
+passed each step. Its auxiliary rails came up, the microcontroller was
+programmed and debugged through the serial-wire debug connector, both
+voltage channels followed their terminals and the power stage switched with
+the output following the commanded duty cycle. Each table gives the design
+values that the checks are made against.
+
+A bench version of the firmware, built on the hardware abstraction layer
+verified in Section~\ref{sec:hal-verification}, drives the tests. It
+contains no control law and no tracker. Instead, it applies a duty cycle
+commanded over the debug interface while the core is running, and publishes
+the averages of all the measurements over the last \SI{0.1}{\second} in a
+memory structure read through the same interface. Therefore, no serial
+adapter is needed. The duty cycle is limited to \SI{60}{\percent} and changes
+at no more than \SI{0.1}{\percent} per millisecond. Switching is refused
+while the battery-side voltage exceeds \SI{2}{\volt}
+(Section~\ref{sec:bench-safety}), and it stops if the array-side voltage
+exceeds \SI{32}{\volt}, if the output current exceeds \SI{3}{\ampere} or if
+the input current exceeds \SI{1}{\ampere}. Throughout, the hardware trip of
+Section~\ref{sec:protection} remains armed.
+
+\subsection{Auxiliary supply and microcontroller}
+\label{sec:bringup-aux}
+
+With the switching stage off, the auxiliary supply can be powered from the
+battery side. A supply connected to J5 reaches the input node through the
+inductor and the body diode of Q1, and from there the LM5164. Its voltage is
+raised slowly from zero, with a current limit of \SI{200}{\milli\ampere},
+and held at \SI{24}{\volt}. The microcontroller is then programmed with the
+bench firmware and its identification register is read. The expected values
+follow from the design of Section~\ref{sec:aux-supply}.
+
+\begin{table}[htbp]
+\centering
+\caption{Auxiliary supply and microcontroller, supply on J5, switching stage
+off. Design values.}
+\label{tab:bringup-aux}
+\begin{tabular}{@{}p{7.0cm} p{5.6cm}@{}}
+\toprule
+Check & Expected \\
+\midrule
+J5 voltage at which the auxiliary supply starts & \SI{18.0}{\volt} plus one diode drop \\
+\SI{12}{\volt} rail, TP9 & \SI{12.1}{\volt} \\
+\SI{3.3}{\volt} rail, TP10 & \SI{3.30}{\volt} \\
+Array-side voltage, J4, with \SI{24}{\volt} on J5 & \SI{24}{\volt} minus one diode drop \\
+Power-good input PB2 & high \\
+Microcontroller identification, DEV\_ID & 0x469 (STM32G474) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The silicon revision of the microcontroller is also recorded, because the
+part on the board need not have the same revision as the development board
+used for the firmware verification. That board carries revision X
+(REV\_ID 0x2003), which includes the correction of the ADC multiplexer
+erratum.
+
+\subsection{Calibration of the voltage channels}
+\label{sec:bringup-cal}
+
+Both voltage channels are calibrated against a multimeter, without
+switching. With the supply on J5, the battery-side reading is compared with
+the voltage at the J5 terminals at three supply voltages. With the supply on
+J4 and J5 open, the array-side reading is compared with the voltage at the
+J4 terminals. Each channel thus moves only with its own terminal, which also
+confirms the assignment of the two inputs to their ADC channels
+(Section~\ref{sec:hal-verification}). Since the \SI{3.3}{\volt} rail is the
+reference of the ADC, its value measured at TP10 replaces the nominal
+\SI{3.3}{\volt} in the scale factors.
+
+\begin{table}[htbp]
+\centering
+\caption{Calibration points for the voltage channels, with the ADC code
+expected from the nominal divider ratios and a \SI{3.3}{\volt} reference.
+Each channel should read the terminal voltage within the tolerance of its
+divider and of the reference.}
+\label{tab:bringup-cal}
+\begin{tabular}{@{}l c c@{}}
+\toprule
+Supply setting & Channel & Expected ADC code \\
+\midrule
+\SI{20}{\volt} on J5 & battery side & 2068 \\
+\SI{24}{\volt} on J5 & battery side & 2481 \\
+\SI{28}{\volt} on J5 & battery side & 2895 \\
+\SI{20}{\volt} on J4 & array side & 1182 \\
+\SI{25}{\volt} on J4 & array side & 1477 \\
+\SI{30}{\volt} on J4 & array side & 1772 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The current channels can only be checked at zero current, where the reading
+gives their offset. Since their gains require a known current through each
+shunt, which in turn requires a load, they remain at the nominal values of
+Section~\ref{sec:front-end}.
+
+\subsection{First switching}
+\label{sec:bringup-switch}
+
+In the first switching of the power stage, an error in the dead time or in
+the gate drive would destroy the half bridge. The intended procedure measures
+the dead time on the gate-source voltage of Q2, at windows 6 and 7, before
+any significant voltage is applied. It requires an oscilloscope probe, which
+is not available. The dead time generated by the microcontroller was
+measured on the development board (Section~\ref{sec:hal-verification}). On
+the board, the gate driver adds the delay mismatch between its two channels, \SI{4}{\nano\second} typical and at most
+\SI{17}{\nano\second} over temperature~\cite{ti_ucc27211}, against the
+\SI{100}{\nano\second} programmed.
+
+For this reason, the first switching is carried out under conditions in
+which a shoot-through cannot be destructive and can still be detected
+without a probe. The supply is connected to J4 at \SI{20}{\volt} (the lowest
+round value that keeps the auxiliary supply running), with a current limit
+of \SI{300}{\milli\ampere}, and J5 is left open. With no load, a synchronous
+buck converter operating in forced continuous conduction gives an output
+voltage equal to $D V_{\mathrm{in}}$, and the supply current exceeds the
+consumption of the auxiliary supply only by the switching and gate drive
+losses. A shoot-through, on the other hand, would draw current from the
+input bank in every period and bring the supply into current limit. Next,
+the duty cycle is raised to 10, 30 and \SI{50}{\percent}, and the supply
+current and the output voltage are recorded at each step.
+
+\begin{table}[htbp]
+\centering
+\caption{First switching, \SI{20}{\volt} on J4, J5 open, supply limited to
+\SI{300}{\milli\ampere}. The expected output voltage is $D V_{\mathrm{in}}$,
+and the dead time can shift it by up to $2 t_{\mathrm{dt}} f_{\mathrm{sw}}
+V_{\mathrm{in}} = \SI{0.4}{\volt}$ depending on the direction of the
+inductor current during the dead time.}
+\label{tab:bringup-switch}
+\begin{tabular}{@{}c c@{}}
+\toprule
+Duty cycle & Expected J5 voltage \\
+\midrule
+off & \SI{0}{\volt} \\
+\SI{10}{\percent} & \SI{2.0}{\volt} \\
+\SI{30}{\percent} & \SI{6.0}{\volt} \\
+\SI{50}{\percent} & \SI{10.0}{\volt} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This test shows that the power stage switches, that the output follows the
+commanded duty cycle and that no shoot-through is visible in the average
+current. It does not measure the dead time at the gates. That value remains
+supported by the measurement on the development board and by the datasheet
+of the driver.
+
+\section{Tests requiring additional equipment}
+\label{sec:further-tests}
+
+The tests in this section require a load, oscilloscope probes or a frequency
+response analyzer, none of which is available. They are defined here as a
+protocol, with the values predicted for them, to be carried out once the
+equipment is available.
+
+\subsection{Efficiency measurement and uncertainty}
 \label{sec:ratio}
 
-Efficiency is
+The efficiency is given by
 \begin{equation}
 \eta = \frac{V_{\mathrm{out}} I_{\mathrm{out}}}{V_{\mathrm{in}} I_{\mathrm{in}}}
 \label{eq:efficiency}
 \end{equation}
-which is simple to write and difficult to measure well. The expected
-efficiency is 96 to \SI{97}{\percent}, so the loss to be measured is 3 to
-\SI{4}{\percent}. Four measured quantities each carry their own error, and
-they do not cancel: if the input voltage reads \SI{1}{\percent} high and the
-output voltage \SI{1}{\percent} low, the error in the efficiency is
-\SI{2}{\percent} in one direction. A result of $96 \pm \SI{3}{\percent}$
-places the true loss between 1 and \SI{7}{\percent}, which is not a
-measurement.
+Against the design estimate of \SI{97}{\percent}, the loss analysis of
+Section~\ref{sec:thermal} places the energy-weighted efficiency between
+\SI{97.2}{\percent} and \SI{98.6}{\percent}. Thus, the loss to be measured is
+only 1.4 to \SI{3}{\percent}. Each of the four measured quantities has its
+own error, and the errors do not necessarily cancel. If the input voltage
+reads \SI{1}{\percent} high and the output voltage \SI{1}{\percent} low, the
+efficiency is \SI{2}{\percent} too low. A result of
+$96 \pm \SI{3}{\percent}$ would place the actual loss anywhere between 1 and
+\SI{7}{\percent}, from which no conclusion could be drawn.
 
-The technique that resolves this is to measure both voltages with the same
-instrument on the same range, exchanging only the leads, and likewise both
-shunt voltages. A gain error in the instrument then appears in numerator and
-denominator alike and cancels in the ratio. What survives is the relative
-tolerance of the two shunts and the stability of the operating point while
-the leads are exchanged, both of which are small. The uncertainty falls from
-approximately \SI{\pm 2}{\percent} to \SI{\pm 0.3}{\percent}.
+To reduce this error, both voltages are measured with the same instrument on
+the same range, with only the position of the probes changed. Both shunt
+voltages are measured in the same way. A gain error of the instrument then
+affects the numerator and the denominator in the same way and cancels in the
+ratio.
 
-It is the method rather than the instrument that produces the precision, and
-this is why the board carries four solder-mask windows at the input and
-output terminals. Probing at the terminal screw instead would include the
-contact and cable drop; at \SI{14}{\ampere}, a few milliohms of contact
-resistance are tens of millivolts, and those enter the ratio directly.
+What remains is the relative tolerance of the two shunts and the changes in
+the operating point while the probes are moved, which are small in steady
+state. With matched \SI{0.1}{\percent} precision shunts, the uncertainty
+drops from approximately \SI{\pm 2}{\percent} to
+$\pm$\SIrange{0.2}{0.4}{\percent}. On the board, the shunts R29 and R30 have
+tolerances of about \SI{1}{\percent} each and different values. Their
+relative tolerance therefore does not cancel in the ratio, and only the
+calibration of Section~\ref{sec:calibration} reduces it.
 
-\subsection{Calibration}
+The voltages are measured at windows 1 to 4 of the solder mask, next to the
+input and output terminals (Section~\ref{sec:layout}). Measuring at the
+terminal screws would include the voltage drop in the contacts and cables.
+At \SI{14}{\ampere}, a few milliohms of contact resistance give tens of
+millivolts, which would enter the ratio directly.
+
+\subsection{Calibration of the current channels}
 \label{sec:calibration}
 
-Calibration proceeds in two layers. The bench instruments are first verified
-by passing a known current through the shunts and recording each
-instrument's deviation. The board sensors are then calibrated against the
-bench, and the coefficients written into firmware.
+Section~\ref{sec:bringup-cal} covers the calibration of the voltage channels
+only. The current channels must also be calibrated, for two reasons. An
+error in the ADC reference voltage affects all four channels equally and
+cancels in the efficiency ratio, but it does not cancel in the absolute
+power used in the mission model or in the trip threshold. In addition, the
+tolerances of the shunts do not cancel in any ratio and leave an
+uncertainty of 2 to \SI{3}{\percent} in a quantity whose loss is 1.4 to
+\SI{3}{\percent}.
 
-The agreement between the two layers is itself a result. If the board sensors
-and the bench instruments agree to \SI{0.5}{\percent}, that validates the
-entire measurement chain, including the shunt dimensioning of
-Section~\ref{sec:shunts} and the amplifier gains.
+This calibration is done in two steps. First, the bench instruments are
+checked by passing a known current through the shunts and recording the
+deviation of each instrument. Then, the board sensors are calibrated against
+the bench instruments, and the resulting coefficients are stored in the
+firmware. After the thermal test of Section~\ref{sec:thermal}, the
+calibration is repeated at operating temperature. With \SI{0.39}{\watt}
+dissipated in a 2512 package, the output shunt rises by 30 to
+\SI{40}{\kelvin} in temperature, and its temperature coefficient has a direct
+effect on the current measurement. An agreement within \SI{0.5}{\percent}
+between the board sensors and the bench instruments would also validate the
+complete measurement chain, from the sizing of the shunts in
+Section~\ref{sec:shunts} to the gains of the amplifiers.
 
-Calibration is obligatory, and the reason is asymmetric. The reference voltage error, arising from a switched module with
-2 to \SI{3}{\percent} tolerance, cancels in the efficiency ratio because all
-four channels scale with it. It does not cancel in absolute power, which is
-what feeds the mission model, nor in the trip threshold. What cancels in no
-ratio is the tolerance of the shunts and dividers, leaving 2 to
-\SI{3}{\percent} of uncertainty in a quantity whose loss is 3 to
-\SI{4}{\percent}.
-
-Calibration is to be performed with the board hot rather than cold. The
-output shunt dissipates \SI{0.39}{\watt} in a 2512 package, giving a rise of
-30 to \SI{40}{\kelvin}, and the temperature coefficient of the resistance
-enters the current measurement directly.
-
-\section{Efficiency sweep}
+\subsection{Efficiency sweep}
 \label{sec:efficiency-sweep}
 
-Measurement is at fixed points rather than continuously, which is why a
-resistive load bank without programmability is sufficient.
+Since the efficiency is measured at fixed operating points, a resistive load
+bank without programmable control is sufficient. Table~\ref{tab:eff-grid}
+gives the measurement grid.
 
 \begin{table}[htbp]
 \centering
 \caption{Efficiency sweep grid. Twenty-four points, each measured by the
-ratio method of Section~\ref{sec:ratio}.}
+method of Section~\ref{sec:ratio}.}
 \label{tab:eff-grid}
 \begin{tabular}{@{}l l@{}}
 \toprule
@@ -117,110 +325,155 @@ Input voltage & 40, 48, \SI{58}{\volt} \\
 \end{tabular}
 \end{table}
 
-The result is a surface $\eta(P_{\mathrm{out}}, V_{\mathrm{in}})$, and the
-value substituted into Equation~\eqref{eq:loss-chain} is the point
-corresponding to the mission operating point rather than the peak of the
-surface. The distinction matters: quoting a peak efficiency is the practice
-that Section~\ref{sec:position} identifies as unreliable in this application,
-where the AtlantikSolar converters fell to \SI{70}{\percent} at low power
-while carrying a creditable peak figure.
+The result is an efficiency map $\eta(P_{\mathrm{out}}, V_{\mathrm{in}})$,
+and Equation~\eqref{eq:loss-chain} should use the value at the operating
+point of the mission. In this application the peak of the map can be
+misleading, as noted in Section~\ref{sec:position}: the AtlantikSolar
+converters reached \SI{97}{\percent} at best but dropped to
+\SI{70}{\percent} at low power.
 
-\section{Validation of the plant model}
+\subsection{Validation of the plant model}
 \label{sec:plant-validation}
 
-This is the measurement of greatest scientific value in the chapter, and it
-is available because two components are deliberately unpopulated.
+An optional input damping branch is included on the board, with its
+components not fitted initially. With and without this branch, the input
+resonance gives two points at which the transfer function of
+Equation~\eqref{eq:plant-tf} can be validated, together with the series
+resistance of Table~\ref{tab:rl} (calculated from four contributions but
+never measured). The measurement is therefore made first without the damping
+branch and repeated after it is fitted.
 
-The input damping branch is fitted but not populated. Measuring the input
-resonance in both configurations gives two points against which the transfer
-function of Equation~\eqref{eq:plant-tf} can be validated, including the
-series resistance of Table~\ref{tab:rl}, which was derived from four
-contributions and never measured.
+A step response is used: the input node is excited with a step, and
+the natural frequency $f_n$ and the damping ratio $\zeta$ are obtained from
+the oscillation frequency and the logarithmic decrement of the decay. This
+test requires an oscilloscope with probes, and a complete Bode plot would
+require a frequency response analyzer.
+
+At the maximum power point, the linear model of Chapter~\ref{ch:control}
+predicts $f_n = \SI{1026}{\hertz}$ and $\zeta = 0.11$, while the plant used
+in the simulation of Chapter~\ref{ch:testbench} gives \SI{1082}{\hertz} and
+$\zeta = 0.187$. Most of the difference in damping comes from the resistance
+assigned to the battery in the simulation plant, which the linear model, with
+a stiff bus, does not include. Table~\ref{tab:damper} gives the resonant
+peaks predicted by the linear model.
 
 \begin{table}[htbp]
 \centering
-\caption{Predicted resonant peak with and without the damping branch. The
-measured columns are to be filled from the bench.}
+\caption{Predicted resonant peak with and without the damping branch,
+calculated with a stiff bus. The measured peak depends on the output
+termination (battery, load or supply), which must be stated with the
+result.}
 \label{tab:damper}
-\begin{tabular}{@{}l c c c c@{}}
+\begin{tabular}{@{}l c c@{}}
 \toprule
-& \multicolumn{2}{c}{Predicted} & \multicolumn{2}{c}{Measured} \\
-\cmidrule(lr){2-3} \cmidrule(lr){4-5}
-Operating point & Undamped & Damped & Undamped & Damped \\
+Operating point & Undamped & Damped \\
 \midrule
-Maximum power point & \SI{13.2}{\decibel} & \SI{4.6}{\decibel} & & \\
-Low voltage & \SI{20.3}{\decibel} & \SI{4.7}{\decibel} & & \\
-Near short circuit & \SI{27.2}{\decibel} & \SI{4.4}{\decibel} & & \\
+Maximum power point & \SI{13.2}{\decibel} & \SI{4.6}{\decibel} \\
+Low voltage & \SI{20.3}{\decibel} & \SI{4.7}{\decibel} \\
+Near short circuit & \SI{27.2}{\decibel} & \SI{4.4}{\decibel} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The order of operations governs what the measurement yields. Measuring
-undamped
-first, then populating the branch and measuring again, yields a comparison.
-Arriving at the bench with the damper already fitted yields one number and no
-means of distinguishing what it changed.
-
-In the absence of a frequency response analyser the same information is
-obtained from the step response, by exciting the input node and extracting
-the oscillation frequency and the logarithmic decrement of the decay. This is
-less elegant than a Bode plot and sufficient to validate the model at two
-points.
-
-\section{Closed-loop behaviour}
+\subsection{Closed-loop tests}
 \label{sec:closed-loop-bench}
 
-The closed-loop tests compare the hardware against the predictions of
-Chapter~\ref{ch:testbench}, which were obtained against a model. Agreement
-would establish that the model represents the hardware; disagreement would
-bound the extent to which the tracking efficiency figures of
-Table~\ref{tab:tracking} transfer to the assembled system, which is
-limitation L7 of Section~\ref{sec:limitations}.
+The closed-loop tests compare the behavior of the hardware with the predicted
+values. If they agree, the simulation plant of
+Chapter~\ref{ch:testbench} can be considered representative of the hardware.
+If they do not, the difference indicates how far the tracking efficiencies of
+Table~\ref{tab:tracking} can be applied to the real system (limitation L7 of
+Section~\ref{sec:limitations}). Table~\ref{tab:closed-loop} lists the
+planned tests.
+
+The predicted values in Table~\ref{tab:closed-loop} come from different sources.
+Values for the cold start and the current-loop tests were obtained in the
+simulation environment with the production firmware. For the current-loop
+tests, the bus was at \SI{20}{\volt} and the array at \SI{0}{\celsius},
+conditions under which the array can exceed \SI{14}{\ampere}, as noted in
+Section~\ref{sec:topology}. The settling time for a reference step comes
+from the linear model of Chapter~\ref{ch:control}, and the response time of
+the hardware trip is a design value (Section~\ref{sec:protection}).
 
 \begin{table}[htbp]
 \centering
-\caption{Closed-loop checks against the testbench predictions.}
+\caption{Closed-loop checks and predicted values.}
 \label{tab:closed-loop}
-\begin{tabular}{@{}l l l@{}}
+\begin{tabular}{@{}p{5.6cm} p{7.6cm}@{}}
 \toprule
-Check & Prediction & Measured \\
+Check & Prediction \\
 \midrule
-Settling from open circuit & \SI{5.8}{\milli\second} & \\
-Handoff from voltage to current limit & no chattering & \\
-Hardware trip & \textless\,\SI{1}{\micro\second} at \SI{22}{\ampere} & \\
-Current regulation & \SI{14.00}{\ampere}, no windup overshoot & \\
+Cold start at \SI{1000}{\watt\per\meter\squared} & current from step 1665 (about \SI{0.17}{\second}), with $V_{pv} = \SI{48.46}{\volt}$ in steady state \\
+Reference step at the maximum power point & settling in \SI{5.8}{\milli\second} \\
+Transition from voltage to current limit & \SI{14.000}{\ampere}, a single transition, current regulated in \SI{7.8}{\milli\second} \\
+Return from current to voltage limit & \SI{0.280}{\ampere} above the steady-state value \\
+Hardware trip & \textless\,\SI{1}{\micro\second}, with a reduced DAC threshold, measured with an oscilloscope \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Tracking cannot be exercised against a bench supply, which is a voltage
-source with no maximum power point, for the reason set out in
-Section~\ref{sec:validation}. A supply in series with a resistance provides a
-characteristic with a power maximum, which is not a photovoltaic
-characteristic but is sufficient to confirm that the algorithm converges.
+The hardware trip cannot be verified at \SI{22}{\ampere}, because this
+current exceeds the available supply and load. The test is therefore
+carried out with a reduced DAC threshold, and the response time is measured with the
+oscilloscope.
 
-\section{Thermal envelope}
+A bench supply alone cannot test the tracking algorithm, since a voltage
+source has no maximum power point (Section~\ref{sec:validation}). A supply in
+series with a resistor does have a power maximum, and although this
+characteristic is not photovoltaic, it is enough to verify that the
+algorithm converges.
+
+\subsection{Thermal behavior}
 \label{sec:thermal}
 
-The predicted dissipation totals approximately \SI{5}{\watt}, itemised in
-Table~\ref{tab:thermal}. The itemisation is a lower bound: it covers
-conduction in the inductor and the devices, switching in the high-side
-device, and the auxiliary supply, and omits inductor core loss and capacitor
-equivalent-series-resistance loss. At the nominal \SI{14}{\ampere} into a
-\SI{24}{\volt} bus, \SI{5.0}{\watt} corresponds to \SI{98.5}{\percent}
-efficiency, against the 96 to \SI{97}{\percent} of
-Section~\ref{sec:ratio}. The two are reconciled by what the itemisation
-leaves out, and which of them the hardware meets is one of the questions the
-sweep of Section~\ref{sec:efficiency-sweep} exists to answer. The
-\num{0.97} carried in Equation~\eqref{eq:loss-chain} is retained as the
-conservative value until that measurement exists.
+The predicted dissipation is approximately \SI{5}{\watt}, as detailed in
+Table~\ref{tab:thermal}. This value is a lower bound: it includes conduction
+in the inductor and in the switching devices, switching in the high-side
+device and the auxiliary supply, but not the core losses of the inductor or
+the losses in the equivalent series resistance of the capacitors. At the
+nominal current of \SI{14}{\ampere} into a \SI{24}{\volt} bus,
+\SI{5.0}{\watt} corresponds to an efficiency of \SI{98.5}{\percent}, or
+\SI{98.7}{\percent} without the auxiliary supply (which lies outside the
+boundary of the measured efficiency). Both values are higher than the design
+estimate of \num{0.97} (Section~\ref{sec:ratio}), and the difference
+disappears when the list of losses is completed.
+
+With the typical values of
+the MOSFET datasheet~\cite{infineon_isc027}
+($Q_\mathrm{oss} = \SI{107}{\nano\coulomb}$,
+$Q_\mathrm{rr} = \SI{62}{\nano\coulomb}$,
+$Q_\mathrm{g} = \SI{58}{\nano\coulomb}$,
+$Q_\mathrm{sw} = \SI{16.9}{\nano\coulomb}$), the switching loss of the
+high-side device estimated from the switching charge and the driver current
+is 0.6 to \SI{1.2}{\watt}, not \SI{0.5}{\watt}. To this are added the output
+charge (\SI{0.26}{\watt}), reverse recovery (about \SI{0.3}{\watt}),
+body-diode conduction during the dead time (\SI{0.23}{\watt}) and gate drive
+(\SI{0.14}{\watt}). The equivalent series resistance of the input capacitors
+adds \SI{0.4}{\watt}, the rise in the resistance of the inductor copper and
+of the MOSFETs at operating temperature about \SI{0.6}{\watt} and the core
+0.1 to \SI{0.5}{\watt}, the latter without manufacturer data. At nominal
+power, the total then rises to 7.1 to \SI{8.1}{\watt}.
+
+Weighted by
+energy over the power profile of the baseline window, whose peak input power
+is \SI{194}{\watt}, the resulting efficiency lies between \SI{97.2}{\percent}
+and \SI{98.0}{\percent} with the auxiliary supply and between
+\SI{97.8}{\percent} and \SI{98.6}{\percent} without it. The value of
+\num{0.97} used in Equation~\eqref{eq:loss-chain} lies at the lower end of
+this interval and is therefore conservative by 0.2 to 1 percentage point
+(8 to \SI{38}{\watt\hour} of unmet energy, against \SI{1676}{\watt\hour} in
+the baseline case). It is kept as a design estimate until the efficiency
+sweep of Section~\ref{sec:efficiency-sweep}. Since the auxiliary supply is
+connected upstream of the input shunt (Section~\ref{sec:aux-supply}), it
+enters the thermal budget but not the measured efficiency.
 
 \begin{table}[htbp]
 \centering
 \caption{Predicted dissipation by source at nominal power,
 \SI{14}{\ampere} into a \SI{24}{\volt} bus. Conduction only for the inductor
-and the low-side device; core loss and capacitor equivalent-series-resistance
-loss are not itemised, so the total is a lower bound.}
+and the low-side device. Core loss and capacitor
+equivalent-series-resistance
+loss are not included, and the total is a lower bound.}
 \label{tab:thermal}
 \begin{tabular}{@{}l r@{}}
 \toprule
@@ -234,33 +487,77 @@ Input shunt & \SI{0.21}{\watt} \\
 Copper runs & \SI{0.4}{\watt} \\
 Auxiliary supply & \SI{0.5}{\watt} \\
 \midrule
-Total, itemised & \SI{5.0}{\watt} \\
+Total & \SI{5.0}{\watt} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The inductor leads, which is why the temperature sensor is placed against it.
-The measurement runs at full power until temperatures stabilise, after which
-the thermal resistance follows as $R_{\theta} = \Delta T / P$.
+In the thermal test, the temperatures of the inductor, the MOSFETs, the
+LM5164 and the case of the polymer input capacitors are measured. Their
+permissible ripple current depends on the case temperature
+(Section~\ref{sec:input-caps}). As
+the inductor is the largest source of heat, the board temperature sensor is
+placed next to it. Operated at constant power, the converter takes 10 to
+15 minutes for the temperatures to stabilize, and the thermal resistance is
+then obtained as $R_{\theta} = \Delta T / P$. This test requires a load able
+to absorb the output power.
 
-The calculation already rests on catalogue thermal resistances, measured on a
-reference board with a specified copper area and no forced convection, and
-this board is not that board. The measurement is therefore not expected to
-discover a problem: Section~\ref{sec:sensitivity} establishes that the
-thermal envelope carries no weight in the mission model. It closes a premise,
-and the comparison between the board sensor and an external thermocouple
-validates the sensor itself.
+Thermal resistances for the calculation are taken from the datasheets. They are measured on a reference board with a specified copper
+area and without forced convection, and therefore differ from the conditions
+on this board. No thermal problem is expected in the mission. In the
+September 2020 window, the peak harvested power is \SI{188}{\watt} (an hourly
+value), and the largest of the five years is \SI{192}{\watt}, against
+\SI{336}{\watt} at the converter limit. With this margin of 1.8, the current
+limit never acts during the mission.
 
-\section{Limitations of the characterisation}
+\section{Safety during the tests}
+\label{sec:bench-safety}
+
+Five rules protect the board during the tests. First, the
+supply is never connected to J5 alone while the stage is switching. Driven
+from the battery side, the synchronous buck converter operates in reverse as
+a boost converter and raises the array side to $V_{\mathrm{bus}}/D$. For
+example, \SI{24}{\volt} at a duty cycle of \SI{20}{\percent} would place
+\SI{120}{\volt} on parts rated at \SI{100}{\volt}. The bench firmware refuses
+to switch with more than \SI{2}{\volt} on the battery side and stops if the
+array side exceeds \SI{32}{\volt}, but these checks only back up the rule.
+
+Second, the supply current limit is always set (at
+\SI{200}{\milli\ampere} during the tests without switching and at
+\SI{300}{\milli\ampere} during the first switching), and switching is
+stopped at once if the supply enters current limit. Third, the power supply
+must be floating, which is confirmed by measuring the resistance between its
+negative terminal and the earth pin of the plug. Fourth, the battery is never
+connected directly to J5. With the board off, the input bank charges through
+L2 and the body diode of Q1 with a peak of about \SI{40}{\ampere}, above the \SI{30}{\ampere} permissible inrush current of
+the OS-CON capacitors. Hence, the connection is made through a
+current-limited supply or a precharge resistor. Finally, since the board has
+no fuse and no reverse-polarity protection, the battery connection includes a
+\SI{25}{\ampere} fuse in the positive lead and a polarized connector.
+
+\section{Limitations}
 \label{sec:bench-limits}
 
-The mismatch allowance of Section~\ref{sec:mismatch} cannot be measured until
-the wing is built, and remains the least justified factor in
+Until the wing is built, the mismatch factor of Section~\ref{sec:mismatch}
+cannot be measured, and it remains the least justified factor in
 Equation~\eqref{eq:loss-chain}.
 
-Tracking efficiency against a true photovoltaic characteristic requires an
-array simulator. Where one is unavailable, the fallback is an outdoor
-measurement against a sub-string with a shorted cell as an irradiance
-reference, from which conversion efficiency does not extrapolate because the
-power is reduced, but tracking efficiency does, being a ratio against the
-true maximum measured in the same run.
+The efficiency sweep at full power requires a supply of up to \SI{58}{\volt}
+and a load of about \SI{300}{\watt}. Against this, the FST supply provides 0
+to \SI{30}{\volt} and 0 to \SI{5}{\ampere}, and neither a usable load nor
+the DEEC laboratory is available. With this equipment, only the tests without a load in
+Table~\ref{tab:test-plan} can be carried out. The efficiency sweep, the
+closed-loop tests and the thermal test become further work, and the
+conversion efficiency of \num{0.97} remains a design estimate.
+
+Without oscilloscope probes, neither the dead time at the gates nor the input
+resonance can be measured. The first switching is verified through the
+supply current and the output voltage, which detect a shoot-through in the
+average current but not a short or partial overlap of the gate signals. The
+plant model of Section~\ref{sec:plant} also remains validated only against
+the simulation plant.
+
+Measuring the tracking efficiency with a real photovoltaic characteristic
+requires an array simulator or a set of photovoltaic cells, and neither is
+available. For this reason, the tracking efficiency is limited to the
+simulation results of Chapter~\ref{ch:testbench}.

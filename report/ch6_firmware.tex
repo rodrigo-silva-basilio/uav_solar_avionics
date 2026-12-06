@@ -1,10 +1,16 @@
 \chapter{Firmware}
 \label{ch:firmware}
 
+This chapter describes how the firmware is structured and how its control
+layer, tracker and supervisor are implemented. It then covers the hardware
+abstraction layer of the board and its verification on a development board,
+and ends with the automated checks applied to the firmware.
+
 \section{Structure}
 \label{sec:fw-structure}
 
-The firmware is organised in four layers, each running at its own rate.
+The firmware is organized in four layers, each running at its own rate, as
+shown in Table~\ref{tab:layers}.
 
 \begin{table}[htbp]
 \centering
@@ -14,170 +20,401 @@ The firmware is organised in four layers, each running at its own rate.
 \toprule
 Layer & Rate & Responsibility \\
 \midrule
-Supervision & \SI{10}{\hertz} & state machine, fault policy, thermal derating \\
-Tracking & \SI{100}{\hertz} & perturb and observe, array voltage reference \\
+Supervision & \SI{10}{\hertz} & state machine, fault handling, thermal derating \\
+Tracking & \SI{100}{\hertz} & perturb and observe, global sweep, array voltage reference \\
 Control & \SI{10}{\kilo\hertz} & voltage loop with notch, current loop, selector, anti-windup \\
 Hardware abstraction & --- & measurements, duty output, tick, fault status \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Each rate carries a physical justification. The
-control loop must reject plant disturbances, and the resonance of
-Section~\ref{sec:poles} lies near \SI{1}{\kilo\hertz}; a loop running at less
-than roughly ten times that cannot act on it. The tracker must be slow
-relative to the loop, because each perturbation it makes requires time for
-the loop to settle before the resulting power is measured; perturbing faster
-would measure the transient rather than the new equilibrium. The supervisor
-takes only policy decisions, none of which needs resolution finer than tenths
-of a second.
+Each rate follows from the function of its layer. The control layer runs at
+\SI{10}{\kilo\hertz} for two reasons. Discretizing the notch filter of
+Section~\ref{sec:notch}, at \SI{1040}{\hertz}, requires a sampling frequency
+well above that value. In addition, the
+stability margins of Section~\ref{sec:margins} were computed with a transport
+delay of \SI{100}{\micro\second} (one control period) and are only valid
+with that period. Above the crossover frequency, which varies between 29
+and \SI{129}{\hertz} across the envelope, the roll-off of the integrator gain
+attenuates the plant resonance, close to \SI{1}{\kilo\hertz}.
 
-Only the bottom layer has two implementations, one for the board and one for
-the testbench of Chapter~\ref{ch:testbench}. The three above compile
-unchanged in both modes. A conditional compilation directive above the
-abstraction layer would indicate that the layer had been designed wrongly.
+Tracking must be slower than control, because after each perturbation the
+loop needs time to settle before the new power is measured. If the reference
+were perturbed faster, the algorithm would measure the transient instead of
+the new steady state. The \SI{10}{\milli\second} period was kept short so
+that each step sees little change in irradiance during a cloud edge, and it
+is compatible with the \SI{5.8}{\milli\second} settling time at the maximum
+power point (Section~\ref{sec:control-problem}). For the decisions of the
+supervisor, a resolution of a tenth of a second is sufficient.
 
-\subsection{Testability as a structural constraint}
+The hardware abstraction layer is the only one with two implementations, one
+for the board and one for the simulation environment of
+Chapter~\ref{ch:testbench}. In both cases the three upper layers run the
+same logic, with one exception: the interval of the global sweep
+(\texttt{SWEEP\_INTERVAL\_S}) can be shortened at compile time to include a
+sweep in the simulation runs, which last a few seconds.
+
+\subsection{Testability}
 \label{sec:testability}
 
-A module should not require infrastructure in order to be tested. The
-constraint looks stylistic and is structural: it determines whether a defect
-is caught in seconds or in weeks. Four consequences follow in the interfaces.
-
-The tracking step \emph{receives} the measured power rather than computing
-it, so it can be tested against a synthetic characteristic with no sensors,
-plant or converter. The supervisor step does not call the abstraction layer
-but returns a state which the caller acts upon, so the fault policy is
-testable on a host machine with no hardware. The control step does not write
-the duty cycle but returns it. The supervisor counts calls rather than
+To find errors early, the modules were designed to be tested without
+additional infrastructure, which led to four choices in their interfaces.
+The tracking step receives the measured power as an input instead of
+computing it, which permits testing against a synthetic characteristic
+without sensors, plant or converter. Because the supervisor step returns a
+state and leaves the action to the calling code, fault handling can be
+tested on a host computer without hardware. The
+control step returns the duty cycle instead of writing it to the hardware.
+Finally, the supervisor keeps time by counting its own calls instead of
 reading a clock.
 
-The result is measurable in coverage: the tracker and supervisor are
-thoroughly covered by unit checks, and the control loop only partly so. The gap
-is deliberate. The control loop requires a plant that reacts, and
-supplying one is the function of the testbench.
+As a result, the tracking and supervision layers are well covered by unit
+tests, whereas the control loop is only partly covered, because it needs a
+plant that responds to its output. The simulation environment provides
+that plant.
 
-\section{The control layer}
+\section{Control layer}
 \label{sec:control-layer}
 
 The control layer implements the compensator of
-Section~\ref{sec:compensator}, the selector of Section~\ref{sec:selector} and
-the capping anti-windup of Section~\ref{sec:antiwindup}. Two implementation details are recorded here,
-both having been defects before they were features.
+Section~\ref{sec:compensator}, the selection rule of
+Section~\ref{sec:selector} and the anti-windup scheme of
+Section~\ref{sec:antiwindup}, with $\varepsilon = 0.1$. Its notch filter is
+placed in series with the integrator and is discretized with the pre-warping
+of Equation~\eqref{eq:prewarp}.
 
-The notch is discretised with the pre-warping of
-Equation~\eqref{eq:prewarp}. An earlier version placed the notch in parallel
-with the integrator rather than in series, which changes the loop transfer
-function entirely.
+After the selector, the duty cycle is limited from below by
+$d_{\min} = V_{\mathrm{bus}}/V_{pv}$, computed in every period from the
+measurements. This limit prevents the duty cycle from falling below the point
+of zero inductor current. Because the current-sense amplifiers (INA240A2)
+have their reference at ground, the current measurement is unidirectional,
+and a reversed inductor current would read as zero and the firmware would
+not
+detect it. Both integrators are also limited by $d_{\min}$.
 
-The capping margin of Equation~\eqref{eq:capping} must be zero, or the lower
-duty limit must be applied without margin. An earlier version carried a
-margin of 0.01, with which cold start fails at \emph{any} current-loop gain,
-from 0.01 to 100, always with the same capture. The stall threshold in the
-gain, reported in Section~\ref{sec:kicc}, is observable only once that margin
-is removed. This matters beyond the parameter itself: the original simulation
-that established the threshold did not include the lower duty limit, and the
-conclusion drawn from it remained in the guides after the limit had been
-added to the firmware. The result was not invalidated; the assumption that it
-still applied was.
+The lower limit is applied with zero margin. This margin is a parameter
+distinct from the anti-windup margin $\varepsilon$ of
+Equation~\eqref{eq:capping}. A margin $m$ above $V_{\mathrm{bus}}/V_{pv}$
+would command, in steady state, a current $i_L = m \, V_{pv}/R_L$. With
+$m = 0.01$, this current would be \SI{20.8}{\ampere} at \SI{48}{\volt} and
+\SI{27.7}{\ampere} at \SI{64}{\volt}, above the \SI{14}{\ampere} limit of the
+current loop and, in the second case, also above the \SI{22}{\ampere}
+hardware trip. Since the limit is applied after the selector, it would
+override the current loop. Moreover, $d_{\min}$ increases when $V_{pv}$
+falls, and raising the duty cycle lowers $V_{pv}$, which would make the
+limit feed itself.
 
-\section{The tracking layer}
+In the cold-start simulation at
+\SI{1000}{\watt\per\meter\squared}
+with $m = 0.01$, $V_{pv}$ falls from 57.3 to \SI{26.8}{\volt} in
+\SI{10}{\milli\second}, the duty cycle saturates at the upper limit and the
+capture stays at \SI{58.7}{\percent} for any $K_{I,CC}$ between 0.01 and
+100. Only with zero margin can the stall threshold of
+Section~\ref{sec:kicc} (between 0.1 and 0.2) be observed. With no lower
+limit at all, however, the peak current during the cold start reaches
+\SI{59.2}{\ampere}, against \SI{12.5}{\ampere} with the limit applied
+without margin.
+
+\section{Tracking layer}
 \label{sec:tracker}
 
-The algorithm is perturb and observe. The array has a single power maximum
-whose position is unknown and moves with irradiance and temperature. The
-algorithm steps the reference in one direction, observes whether power
-improved, and reverses if it did not.
+The tracking algorithm is perturb and observe. Under uniform irradiance, the
+array has a single power maximum, whose position is not known and changes
+with irradiance and temperature. At each step, the algorithm moves the
+voltage reference in one direction, checks whether the power has increased
+and reverses the direction if it has not.
 
-The period is \SI{10}{\milli\second} and the step \SI{0.25}{\volt}, which is
-\SI{0.39}{\percent} of the open-circuit voltage and therefore within the
-customary guideline of below one per cent. The step size is a compromise: in
-steady state the algorithm never rests but oscillates about the peak, since
-each step worsens the power and inverts, and the energy lost in that dither
-scales with the square of the step. A large step converges quickly and loses
-more in steady state; a small step does the opposite. The measured dither is
-% VERIFY: see the note in frontmatter.tex.
-two steps, centred on the peak, at a settled tracking efficiency of
-\SI{99.96}{\percent}.
+The period is \SI{10}{\milli\second} and the step is \SI{0.25}{\volt}, or
+\SI{0.39}{\percent} of the maximum open-circuit voltage (\SI{64.3}{\volt} at
+\SI{-20}{\celsius}), within the usual recommendation of less than one
+percent. This step size is a compromise. In steady state the algorithm
+oscillates around the peak, since each step eventually reduces the power and
+reverses the direction, and the energy lost in this oscillation grows with
+the square of the step. A large step converges quickly but loses more energy
+in steady state, while a small step has the opposite behavior. In the
+simulations, the oscillation spans two steps centered on the peak, and the
+steady-state tracking efficiency is above \SI{99.9}{\percent}
+(Section~\ref{sec:tracking-eff}).
 
-The first call does not act. There is nothing to compare against, so
-recording the power without moving costs one period and avoids a step taken
-on no evidence.
+On the first call the algorithm only records the power, since there is no
+previous value to compare with. Its initial reference is the measured
+voltage minus one step. With the converter not yet switching, the measured
+voltage is the open-circuit voltage under the present conditions, and the
+tracker moves down from it.
 
-\subsection{The plateau limitation}
+Under partial shading, the power-voltage characteristic can have several
+local maxima, and the algorithm can settle on a maximum that is not the
+global one. For this case, the tracking layer includes a global sweep. Every
+\SI{600}{\second}, the reference is swept from 62 to \SI{30}{\volt} in
+\SI{1}{\volt} steps (33 points). Each point is held for four tracker periods
+so that the voltage loop settles, and tracking then resumes from the point of
+highest power. Each sweep lasts \SI{1.33}{\second}, or \SI{0.22}{\percent}
+of the time. It is periodic because the only quantity available to the
+firmware is the power, and a drop in power caused by a local maximum cannot
+be told apart from a cloud. Section~\ref{sec:sweep} presents the results of
+the sweep.
+
+\subsection{Power plateaus}
 \label{sec:plateau}
 
-The inversion condition tests whether the present power is less than
-\emph{or equal to} the previous. On a power plateau the equality holds, so
-the direction inverts at every step and the reference oscillates between two
-points without advancing.
+The algorithm reverses the direction when the present power is less than
+\emph{or equal to} the previous value. On a power plateau the two values are
+equal. Hence, the direction is reversed at every step and the reference
+oscillates between two points without moving along the plateau.
 
-The choice of the non-strict comparison is deliberate. Near the peak it is
-the correct behaviour, producing a narrow dither rather than drift. Far from
-the peak, on a plateau, it is a trap. The two situations are indistinguishable
-from the information available to the algorithm.
+The non-strict comparison was chosen on purpose, because near the peak it
+produces a narrow oscillation and prevents drift. On a plateau away from the
+peak, however, it can hold the reference in place, and with the information
+available to the algorithm the two situations cannot be distinguished.
 
-One case of the plateau was resolved. When the array delivers nothing at all,
-the tie means not ``you are at the maximum'' but ``there is no information'':
-at open circuit the lower duty limit holds $d \, V_{pv} = V_{\mathrm{bus}}$
-and the current is exactly zero, so the power is zero on both sides of any
-perturbation. The inversion is therefore suppressed below a threshold
+One case of this problem has been solved. When the array delivers no power
+(for example at open circuit), the lower duty cycle limit holds
+$d \, V_{pv} = V_{\mathrm{bus}}$ and the current is exactly zero, which
+makes the power zero on both sides of any perturbation. The reversal is
+therefore
+disabled below a power threshold of
 \begin{equation}
-P_{\mathrm{zero}} = \SI{0.155}{\watt}
+P_{\mathrm{zero}} = 2 \times \SI{3.2}{\milli\ampere} \times \SI{62}{\volt}
+  = \SI{0.40}{\watt}
 \end{equation}
-derived rather than chosen, as two least-significant bits of ADC current at
-the bus voltage: below that, power is indistinguishable from zero to the
-instrument measuring it. Below the threshold the direction is held and the
-tracker walks in the direction the initialisation intends, downward from open
-circuit.
+which corresponds to two least significant bits of the ADC current
+measurement at the top of the reference range, where one bit of current
+corresponds to the largest power. Since the measurement cannot distinguish
+the power from zero below this value, the direction is kept and the tracker
+moves down from open circuit, as intended by the initialization.
 
-The general plateau limitation remains open, and the distinction matters. At
-dawn the array delivers a few watts, well above the threshold, and there the
-inversion on equality persists and the reference can stick. The unit checks
-contain a test for each of the two situations, the second present precisely
-so that the unresolved case is not forgotten.
+The general plateau problem remains open. At dawn the array delivers a few
+watts, well above the threshold, and the reversal on equal power can still
+hold the reference in place. One unit test covers each of the two cases, and
+the second test documents the open case.
 
-\section{The supervision layer}
+\section{Supervision layer}
 \label{sec:supervisor}
 
-The supervisor holds the state machine, the fault policy and the thermal
-derating. Two design decisions govern its implementation.
+The supervisor contains the state machine, the fault handling and the
+thermal derating of the current. Running in the main loop at
+\SI{10}{\hertz}, it decides whether the converter should be switching and
+sets the current limit that the control loop may use, without changing the
+duty cycle directly.
 
-Time is counted rather than measured. The supervisor counts its own calls
-instead of reading a clock, which makes its timing deterministic and testable
-on a host machine, and removes any dependence on the timer implementation of
-the abstraction layer.
+Four states make up the state machine: stop (\texttt{STOP}), precharge
+(\texttt{PRECHARGE}), running (\texttt{RUNNING}) and fault (\texttt{FAULT}).
+From stop, the supervisor moves to precharge when the array is present and
+the auxiliary supply is good. In precharge, the bootstrap capacitor of the
+high-side driver is charged before the converter starts switching, and the
+running state follows. The supervisor returns to stop when the array becomes
+absent, and moves to fault after a hardware trip or an overtemperature.
 
-Panel-absent detection requires both conditions rather than either, because a
-single condition is satisfiable transiently by an ordinary operating point
-and would produce spurious shutdowns.
+As noted in Section~\ref{sec:testability}, the supervisor measures time by
+counting its own calls. Its timing is therefore deterministic and can be
+tested on a host computer, independently of the timer in the abstraction
+layer. This method also avoids the wrap of the microsecond counter of the
+abstraction layer, \texttt{hal\_micros()}, which is 32 bits wide and wraps
+after \SI{71.6}{\minute} (an interval that a flight crosses several times).
+In exchange, the intervals stretch if the main loop falls behind, which is
+acceptable because all of them tolerate errors of tens of percent.
 
-The fault policy clears the latched hardware trip of
-Section~\ref{sec:fault-policy}, waits a cooldown interval, and rearms,
-latching off permanently after a bounded number of attempts. The cooldown of
-\SI{500}{\milli\second} against a \SI{10}{\hertz} supervisor gives five
-supervisor calls, so the \SI{100}{\milli\second} interval resolution
-contributes phase jitter of \SI{20}{\percent} of the cooldown rather than the
-\SI{100}{\percent} it would contribute at a single tick, and the latch
-follows after \SI{2.5}{\second}, which separates a persistent condition from
-a transient one.
+The array is considered absent when the voltage is below \SI{30}{\volt} and
+the current is below \SI{0.1}{\ampere} for \SI{5}{\second}. Neither condition
+is sufficient on its own, since a low voltage also occurs under dense cloud
+(with current flowing) and a zero current also occurs at open circuit. At
+night, the body diode of the high-side device holds the input voltage near
+\SI{23}{\volt}, above the \SI{18}{\volt} undervoltage lockout of
+Section~\ref{sec:aux-supply}. Since the auxiliary supply stays on, the
+firmware has to detect the absence of the array to stop the converter.
+
+When the hardware trip of Section~\ref{sec:fault-policy} occurs, the
+supervisor moves to the fault state and waits \SI{0.5}{\second}. It then
+requests the clearing of the latched fault, which the calling code carries
+out through \texttt{hal\_fault\_clear()}, and checks on the next call
+whether the condition persists. If it has cleared, the converter is rearmed,
+and if not, the supervisor counts one more episode and waits again. Since a
+cooldown of \SI{500}{\milli\second} corresponds to five calls of the
+supervisor at \SI{10}{\hertz}, the resolution of \SI{100}{\milli\second}
+introduces a timing uncertainty of \SI{20}{\percent} of the cooldown. With a cooldown of a single call, the uncertainty would be
+\SI{100}{\percent}.
+
+On the fifth consecutive episode (after four rearms), the converter is
+latched off. If the fault persists, the latch occurs about \SI{3}{\second}
+after the trip, and if it reappears straight after each rearm, about
+\SI{4}{\second} after it, which separates a persistent fault from a
+transient one. The episode count is reset only after \SI{60}{\second} of
+operation without faults. If it were reset every time the converter returned
+to the running state, a fault that reappears shortly after each restart
+would be retried indefinitely, at close to \SI{1}{\hertz}, without ever
+causing a latch. Since the count is of consecutive episodes, a trip in the
+morning does not reduce the number of attempts available later in the day.
+On the board, \texttt{hal\_fault\_clear()} clears the latched fault and the
+fault is reported while the overcurrent persists
+(Section~\ref{sec:hal-board}). The complete retry sequence has been
+exercised in simulation.
+
+Thermal derating uses a temperature sensor bonded to the inductor. A reading
+outside the range \SIrange{-40}{150}{\celsius} is treated as a sensor
+failure, in which case the current limit stays at its nominal value and a
+sensor failure flag is raised. Between
+90 and \SI{110}{\celsius}, the current limit of the control loop falls
+linearly from \SI{14}{\ampere} to zero. The start of the derating at
+\SI{90}{\celsius} was checked against the inductor datasheet: at the rated
+current of the inductor (\SI{19.3}{\ampere}) and an ambient temperature of
+\SI{40}{\celsius}, the specified temperature rise brings the inductor to
+\SI{90}{\celsius}.
+
+At \SI{110}{\celsius} the supervisor stops the converter, and this fault is
+handled differently from the others. The inductor has a thermal time
+constant of the order of minutes (the simulation assumes \SI{2}{\minute}, a
+value that has not been measured) and does not cool appreciably during a
+\SI{0.5}{\second} cooldown. If each cooldown were counted as an attempt, all
+attempts would be used within seconds and the converter would remain off for
+the rest of the flight. For this reason, the supervisor waits, without using
+attempts, until the temperature drops to \SI{90}{\celsius}, which gives a
+hysteresis of \SI{20}{\kelvin}, and the converter then resumes at the nominal
+current limit. Neither the \SI{60}{\second} interval nor the
+\SI{90}{\celsius} resume threshold has a basis in a physical model. Both are
+operating rules to be reviewed after the thermal measurements of
+Section~\ref{sec:thermal}.
+
+\section{Hardware abstraction layer on the board}
+\label{sec:hal-board}
+
+On the board, the abstraction layer configures the microcontroller
+peripherals directly, without a vendor library. It was written and verified
+in four parts, in the order in which each depends on the previous one:
+clocks and general-purpose inputs and outputs, the high-resolution timer
+(HRTIM), the ADC and the overcurrent trip.
+
+The system clock is derived from the internal \SI{16}{\mega\hertz}
+oscillator (the crystal is not fitted) and multiplied to
+\SI{170}{\mega\hertz}. The \SI{1}{\percent} tolerance of the oscillator is
+sufficient for the switching period, the serial link and the tracker period,
+none of which is an absolute frequency reference. Timer A of the
+HRTIM drives the half bridge at \SI{100}{\kilo\hertz}, with a period of
+\num{54400} counts of \SI{184}{\pico\second}. Its first output is set at the
+start of each period and reset by compare~1. The second output is generated
+by the peripheral as the complement of the first, with a dead time of 17
+steps of \SI{5.88}{\nano\second} on each edge. Hence, no software path can
+command both devices on at once. Since the period and the compare registers
+are preloaded and take effect at the start of the next period, a duty cycle
+written in the middle of a period is never applied to half of it.
+
+The ADC converts the five analog inputs in a single sequence, started by
+compare~3 of the same timer, which the layer keeps at half of compare~1 (the
+midpoint of the on-time required by Section~\ref{sec:sampling}). The HRTIM
+divides the trigger by ten to start one sequence every control period, and
+direct memory access moves the results to memory.
+The output current is converted first, since it carries the inductor ripple,
+and the sequence takes \SI{4.3}{\micro\second}. Because the end of this
+sequence paces the control loop, the control step always runs on samples
+taken within the same period. With an
+independent timer, the age of the samples would vary between zero and one
+control period and add to the transport delay with which the margins of
+Section~\ref{sec:margins} were computed.
+
+The overcurrent trip uses an internal comparator, which compares the output
+current
+signal with the threshold of \SI{2.2}{\volt}, set by an internal DAC, and
+drives a fault input of the HRTIM. Without software in the path, the fault
+forces both outputs to their inactive state, and the outputs cannot be
+enabled again while the fault input is active. The function that reports the
+fault returns the latched flag or the present output of the comparator. A
+clear issued while the overcurrent persists is therefore not mistaken for
+recovery, which is the behavior the supervisor of
+Section~\ref{sec:supervisor} assumes.
+
+\subsection{Verification on a development board}
+\label{sec:hal-verification}
+
+Before the assembled converter was powered, the abstraction layer was
+verified on a Nucleo-G474RE development board, which carries the same
+microcontroller in a different package. A dedicated test program was written
+for each part, and none of them requires external wiring. The input data
+register of a port reflects the level of a pin even when the pin is driven
+by a peripheral, which lets the processor sample its own outputs. A second
+timer, clocked at \SI{170}{\mega\hertz}, provides time stamps in steps of
+\SI{5.88}{\nano\second} (one dead-time step). Table~\ref{tab:hal-verification}
+gives the results.
+
+\begin{table}[htbp]
+\centering
+\caption{Verification of the abstraction layer on the development board.}
+\label{tab:hal-verification}
+\begin{tabular}{@{}p{5.0cm} p{4.4cm} p{3.6cm}@{}}
+\toprule
+Check & Measured & Expected \\
+\midrule
+Dead time, both edges & 4 to 6 samples of \SI{18}{\nano\second} in most periods, 2 to 9 overall & \SI{100}{\nano\second} \\
+Samples with both outputs high & 0 of \num{16384} & 0 \\
+High-side on-time, duty \SI{30}{\percent} and \SI{50}{\percent} & 490 to 499 and 833 timer steps, scaled by the measured period & 493 and 833 \\
+Duration of 1000 control periods & \num{16999941} timer steps & \num{17000000} \\
+Overrun control periods & 0 & 0 \\
+Delay from compare~3 to the end of the first sampling phase, duty \SI{30}{\percent} and \SI{50}{\percent} & 0.38 to \SI{0.42}{\micro\second} in both & constant \\
+Supply voltage from the internal reference & \SI{3285}{\milli\volt} & \SI{3.3}{\volt} \\
+Fault input reached by the comparator & 4 only & --- \\
+Output enable while the fault is active & refused & refused \\
+Fault reported after a clear with the overcurrent present & yes & yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The dead time was obtained by sampling both outputs in an unrolled loop,
+about once every \SI{18}{\nano\second}, and counting the samples between the
+fall of one output and the rise of the other. Its spread of 2 to 9 samples
+reflects the limited and uneven time resolution of the method. According to
+this measurement, the dead time is about \SI{100}{\nano\second}, to within
+roughly \SI{30}{\nano\second}. This precision is enough to exclude the most
+damaging configuration error, since with the dead-time prescaler wrong by a
+factor of eight the dead time would be \SI{12.5}{\nano\second}, one sample
+or less. On-times were obtained in the same way and scaled by the measured
+period.
+
+To check the position of the ADC trigger, the HRTIM counter was read at the
+end of the first sampling phase of each sequence. At both duty cycles, the
+counter was 2048 to 2272 counts past compare~3, which corresponds to the
+sampling time of the first channel plus the trigger latency and shows that
+the trigger follows the duty cycle. A trigger on the wrong source would
+either start no conversion and stop the control loop or give a delay
+unrelated to compare~3. The conversion itself was checked against the
+internal voltage reference, whose value is calibrated in production at
+\SI{3.0}{\volt}. The ratio gave a supply of \SI{3285}{\milli\volt},
+consistent with the \SI{3.3}{\volt} regulator of the development board and
+\SI{0.45}{\percent} below the nominal value assumed in the scale factors.
+
+The trip was tested by driving the comparator input to \SI{3.3}{\volt} with
+the pin configured as an output, which the comparator cannot distinguish from
+an overcurrent. With all six HRTIM fault inputs enabled for the test, only
+input~4 responded, once the inputs already active at rest were excluded.
+With the route established, the trip disabled both outputs and an attempt to
+enable them was refused while the fault was active. A clear issued with the
+input still high left the fault reported, and with the input returned to
+analog mode the clear and a new enable restored switching.
+
+Three aspects are not covered by these tests and are verified on the
+assembled board in Chapter~\ref{ch:bench}. Both the assignment of the pins
+to the ADC channels and the trip threshold of \SI{2.2}{\volt} require a known level
+on each input, and the development board could only bracket the threshold
+between \SI{0}{\volt} and \SI{3.3}{\volt}. The dead time at the gates also
+includes the delay mismatch of the gate driver.
 
 \section{Verification}
 \label{sec:fw-verification}
 
-The firmware carries 138 automated checks, of which 128 are unit checks
-across the control, tracking, supervision, protocol and plant modules, and
-ten verify that constants shared between the firmware and the analysis code
-agree.
+In the automated test suite of the firmware and the simulation environment,
+C tests cover the three upper layers of the firmware, while Python tests
+cover the communication protocol, the photovoltaic source
+and the plant of the simulation environment and the counting of unmet energy
+in the energy model. A further set of checks compares the constants shared
+between the firmware and the Python model used in the analysis.
 
-The last of these guards against a defect that occurred three times
-independently in this project. A constant copied as a
-literal rather than imported from the source that computes it cannot be seen
-to have gone stale: it continues to look like a plausible number long after
-the value it was copied from has moved. The ten shared-constant checks exist
-because that failure had already happened.
+Both sides share the integral gains, the notch filter coefficients, the
+resistance $R_L$ and the control period. If these values were copied from one
+side to the other, they could diverge without any warning, and the
+simulation would keep running with a converter different from the one that
+was analyzed. This failure mode did occur during the project, in an
+auxiliary script that copied constants instead of reading them, and the
+script was changed to read each value from its source.
 
-The limits of unit checking are quantified in
-Chapter~\ref{ch:testbench}. All four defects the testbench found are defects
-of interaction between modules, and none was detectable by a module test
-however well written.
+In the closed-loop simulation of Chapter~\ref{ch:testbench}, four defects
+were found that the automated tests then in place had not detected (three in
+the firmware and one in the interface with the plant model).
+Section~\ref{sec:defects} discusses these defects and the limitations of unit
+testing.
