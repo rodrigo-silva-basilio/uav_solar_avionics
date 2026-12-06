@@ -1,99 +1,117 @@
 \chapter{Converter design}
 \label{ch:converter}
 
+This chapter describes the design of the synchronous buck converter that
+connects the array to the battery bus. It starts with the requirements and
+the choice of topology, followed by the power stage, the gate drive,
+the analog front end, the auxiliary supply, the protection scheme and the
+layout of the printed circuit board.
+
 \section{Requirements and topology}
 \label{sec:topology}
 
-The energy model of Chapter~\ref{ch:energy-model} fixes what the converter
-must do. The array delivers up to \SI{6.5}{\ampere} at a maximum power point
-that moves between roughly 40 and \SI{50}{\volt} with irradiance and
-temperature, and reaches \SI{64.3}{\volt} open-circuit at
-\SI{-20}{\celsius}. The battery presents a 6S lithium-ion bus spanning
-\SIrange{20}{25.2}{\volt}. The converter must reduce the voltage, hold the
-array at its maximum power point, and limit current and temperature under
-fault conditions.
+The requirements of the converter follow from the energy model of
+Chapter~\ref{ch:energy-model}. The array delivers up to \SI{6.5}{\ampere},
+and its maximum power point voltage moves between roughly
+35 and \SI{55}{\volt} with irradiance and temperature (\SI{54.8}{\volt} at
+\SI{-20}{\celsius} and \SI{1000}{\watt\per\meter\squared}, and
+\SI{36.5}{\volt} at \SI{60}{\celsius} and \SI{100}{\watt\per\meter\squared}).
+Its open-circuit voltage reaches \SI{64.3}{\volt} at \SI{-20}{\celsius}. The
+battery, a 6S lithium-ion pack, sets the bus voltage between 20 and
+\SI{25.2}{\volt}. The converter must step the voltage down, keep the array at
+its maximum power point and limit current and temperature under fault
+conditions.
 
-The \SI{14}{\ampere} output rating used throughout this chapter is set by the
-battery bus and not by the array. At the \SI{20}{\volt} lower end of the bus
-it corresponds approximately to the full array power; at \SI{25.2}{\volt} the
-array cannot supply it, so the upper corner of the sweep grid of
-Table~\ref{tab:eff-grid} is reached only with a bench supply.
+An output current rating of \SI{14}{\ampere} is used throughout this
+chapter. With the real array, this current is only reached with the bus near
+its lower limit of \SI{20}{\volt} and with a cold array. The test grid of
+Table~\ref{tab:eff-grid} therefore requires a bench supply and a bench load
+(Section~\ref{sec:bench-limits}).
 
-A step-down conversion between a non-linear source and a battery admits a
-linear regulator only in principle. Dissipating the difference between
-\SI{48}{\volt} and \SI{24}{\volt} at \SI{6}{\ampere} would waste
-\SI{144}{\watt} as heat, against an array peak of \SI{275}{\watt} at the
-solstice, itself reduced by temperature and geometry from the
-\SI{283.9}{\watt} available at standard test conditions
-(Section~\ref{sec:array}). Switching is therefore the only admissible
-approach, and the buck converter is its elementary form.
+A linear regulator could perform the voltage reduction, but it would
+dissipate the difference between \SI{48}{\volt} and \SI{24}{\volt} at
+\SI{6}{\ampere}, or \SI{144}{\watt}. This is about half of the
+\SI{283.9}{\watt} that the array delivers at most under standard test
+conditions (Section~\ref{sec:array}). A switching converter is therefore
+required. Of the switching topologies, the buck converter is the simplest
+that meets the requirements.
 
 \subsection{Inductor ripple and switching frequency}
 \label{sec:ripple}
 
-The inductor current is not constant but oscillates about its mean at the
-switching frequency, by
+At the switching frequency, the inductor current oscillates around its mean
+value with a peak-to-peak amplitude of
 \begin{equation}
 \Delta I_L = \frac{V_{\mathrm{out}} \, (1 - D)}{L \, f_{\mathrm{sw}}}
 \label{eq:ripple}
 \end{equation}
-With $L = \SI{47}{\micro\henry}$, $f_{\mathrm{sw}} = \SI{100}{\kilo\hertz}$
-and the nominal $D = 0.5$, Equation~\eqref{eq:ripple} gives
-\SI{2.55}{\ampere} peak to peak on a mean of \SI{14}{\ampere}, or
-\SI{18}{\percent}. The choice is a compromise in both directions: larger
-ripple would demand larger capacitors, smaller ripple a larger and heavier
-inductor, and mass enters the energy budget through the coupling of
-Section~\ref{sec:mass-tradeoff}. The same ripple figure returns in
-Section~\ref{sec:sampling}, where it determines when the current may be
-sampled.
+With $V_{\mathrm{out}} = \SI{24}{\volt}$, $L = \SI{47}{\micro\henry}$,
+$f_{\mathrm{sw}} = \SI{100}{\kilo\hertz}$ and a nominal duty cycle
+$D = 0.5$, Equation~\eqref{eq:ripple} gives a ripple of \SI{2.55}{\ampere}
+peak to peak around a mean of \SI{14}{\ampere} (\SI{18}{\percent}). A larger
+ripple would require larger capacitors, while a smaller ripple would require
+a larger and heavier inductor, and mass has a cost in the energy budget
+through the coupling described in Section~\ref{sec:mass-tradeoff}. The
+ripple also determines when the current should be sampled
+(Section~\ref{sec:sampling}).
 
 \subsection{Synchronous rectification}
 \label{sec:synchronous}
 
-In the elementary buck the low-side device is a diode. Conducting for half
-the period at \SI{14}{\ampere} with a forward drop of \SI{0.5}{\volt}, it
-dissipates
+In a conventional buck converter the low-side switch is a diode. Conducting
+for half of the period at \SI{14}{\ampere} with a forward voltage of
+\SI{0.5}{\volt}, the diode dissipates
 \begin{equation}
 P_{\mathrm{diode}} = 0.5 \times 14 \times 0.5 = \SI{3.5}{\watt}
 \end{equation}
-which is \SI{1.3}{\percent} of that peak lost in a single component. Replacing it with a MOSFET of \SI{2.7}{\milli\ohm}
-on-resistance gives
+which is \SI{1.2}{\percent} of the array peak power lost in a single
+component. With a MOSFET of \SI{2.7}{\milli\ohm} on-resistance in its place,
+the dissipation becomes
 \begin{equation}
 P_{\mathrm{sync}} = 14^2 \times 0.0027 \times 0.5 = \SI{0.26}{\watt}
 \end{equation}
-thirteen times less. That substitution is what the term \emph{synchronous}
-denotes, and it carries two costs.
+which is thirteen times lower. This arrangement, known as synchronous
+rectification, introduces two problems.
 
-The first is shoot-through. If both devices conduct simultaneously, even for
-nanoseconds, the input is short-circuited to ground through them. The defence
-is a dead-time between turning one off and the other on, generated here by
-the HRTIM peripheral of the STM32G474, whose picosecond resolution exists for
-this purpose.
+One is shoot-through. If both devices conduct at the same time, even for a
+few nanoseconds, the input is short-circuited to ground through them. To
+prevent this, a dead time is inserted between turning one device off and
+turning the other on. The dead time is generated by the HRTIM peripheral of
+the STM32G474, whose counter has a resolution of \SI{184}{\pico\second}
+per least significant bit (the \SI{170}{\mega\hertz} clock multiplied
+internally by 32). Its dead-time generator works in steps of
+\SI{5.88}{\nano\second}, and the initial value of \SI{100}{\nano\second}
+(17 steps) is a starting point. The value generated by the microcontroller
+was verified on a development board (Section~\ref{sec:hal-verification}).
+Tuning it against the gate-source voltage of the low-side device requires an
+oscilloscope probe (Chapter~\ref{ch:bench}).
 
-The second is Miller turn-on, and it governs several layout decisions. When
-the high-side device turns on, the switching node rises from 0 to
-\SI{48}{\volt} in approximately \SI{20}{\nano\second}, a slew rate of
+The other problem is Miller turn-on, which drives several layout decisions.
+When the high-side device turns on, the switching node voltage rises from 0
+to \SI{48}{\volt} in approximately \SI{20}{\nano\second}, a slew rate of
 \SI{2.4e9}{\volt\per\second}. The gate-drain capacitance of the low-side
-device injects a current $i = C_{gd} \, \mathrm{d}V/\mathrm{d}t$ into its
-gate. If that current meets sufficient impedance on its return path to the
-source, the gate voltage rises; if it crosses the threshold, the low-side
-device turns on during the very transition in which the high-side device is
-already conducting, and shoot-through occurs in spite of the dead-time. The
-defence is low impedance between gate and source during the transition, which
-is a statement about physical layout rather than about component values, and
-is treated in Section~\ref{sec:layout}.
+device then injects a current $i = C_{gd} \, \mathrm{d}V/\mathrm{d}t$ into
+its gate. If the return path of this current to the source has a high
+enough impedance, the gate voltage rises. Should it exceed the threshold, the
+low-side device turns on while the high-side device is conducting, and
+shoot-through occurs despite the dead time. For this reason, the gate-source
+impedance must be kept low during the transition. It depends mainly on the
+gate loop, whose layout is described in Section~\ref{sec:layout}, and on the
+gate and pull-down resistors of Section~\ref{sec:gate-drive}.
 
-\section{The power stage}
+\section{Power stage}
 \label{sec:power-stage}
 
-The power path runs from the array input through the input shunt and
-capacitor bank, the two switching devices, the inductor, the output shunt and
-the output capacitor bank, to the battery bus.
+From the array input to the battery bus, the power path passes through the
+input shunt, the input capacitor bank, the two switching devices, the
+inductor, the output shunt and the output capacitor bank.
 
 \subsection{Switching devices}
 \label{sec:mosfets}
 
-Both devices are the Infineon ISC027N10NM6 in a TDSON-8 package.
+Both switches, Q1 on the high side and Q2 on the low side, are Infineon
+ISC027N10NM6 MOSFETs in a TDSON-8 package. Table~\ref{tab:mosfet} gives
+their main parameters.
 
 \begin{table}[htbp]
 \centering
@@ -101,183 +119,240 @@ Both devices are the Infineon ISC027N10NM6 in a TDSON-8 package.
 \label{tab:mosfet}
 \begin{tabular}{@{}l l p{6.6cm}@{}}
 \toprule
-Parameter & Value & Why it matters \\
+Parameter & Value & Relevance \\
 \midrule
 Drain-source voltage & \SI{100}{\volt} & against \SI{64.3}{\volt} array open-circuit at \SI{-20}{\celsius}, leaving \SI{36}{\volt} for overshoot \\
-$R_{DS(on)}$ & \SI{2.7}{\milli\ohm} max at \SI{25}{\celsius} & conduction loss; rises by approximately $1.5\times$ at \SI{100}{\celsius} \\
+$R_{DS(on)}$ & \SI{2.7}{\milli\ohm} max at \SI{25}{\celsius} & conduction loss, rising by approximately $1.5\times$ at \SI{100}{\celsius} \\
 $Q_g$ & \SI{58}{\nano\coulomb} typical & sets the bootstrap capacitor and the driver current \\
 $R_{\theta JC}$ & \SI{0.34}{\celsius\per\watt} & the selection criterion against the alternative considered, at \SI{1.8}{\celsius\per\watt} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Estimated dissipation is approximately \SI{0.8}{\watt} in the high-side
-device, conduction and switching together, and \SI{0.4}{\watt} in the
-low-side device, which is conduction alone because the dead-time causes it to
-switch at nearly zero voltage.
+The estimated dissipation is approximately \SI{0.8}{\watt} in Q1
+(conduction and switching losses) and \SI{0.4}{\watt} in Q2. Q2 has
+conduction losses only, since the dead time allows it to switch at nearly
+zero voltage.
 
 \subsection{Inductor}
 \label{sec:inductor}
 
-The inductor is a W\"urth 7443783533470 of the WE-HCFT series,
+L2 is a W\"urth 7443783533470 from the WE-HCFT series,
 \SI{47}{\micro\henry} \SI{\pm 20}{\percent}, with a typical DC resistance of
-\SI{11.8}{\milli\ohm}. Two margins govern the selection and both were
-checked.
+\SI{11.8}{\milli\ohm}. With a height of \SI{35}{\milli\meter}, it is the
+tallest component on the board, and its dissipation of approximately
+\SI{2.3}{\watt} makes it the largest single source of heat. The inductor
+was selected on the basis of two margins.
 
-The thermal margin is the rated current of \SI{19.3}{\ampere} at a
-\SI{50}{\kelvin} rise against the operating \SI{14}{\ampere}; by the square
-law the rise at \SI{14}{\ampere} is approximately \SI{26}{\kelvin}. The
-saturation margin is \SI{32.3}{\ampere} at \SI{30}{\percent} inductance drop,
-against the \SI{22}{\ampere} hardware trip of Section~\ref{sec:protection}.
-The second margin is the more consequential: if an inductor saturates its
-inductance collapses, the current rises without limit and destroys the
-switching devices, which is the most violent failure available to a buck
-converter.
-
-At \SI{35}{\milli\meter} the inductor is the tallest component on the board
-and, at approximately \SI{2.3}{\watt}, the largest single source of heat.
+The thermal margin is given by the rated current of \SI{19.3}{\ampere} for a
+temperature rise of \SI{50}{\kelvin}, compared with the operating current of
+\SI{14}{\ampere}. Since the losses scale with the square of the current, the
+temperature rise at \SI{14}{\ampere} is approximately \SI{26}{\kelvin}. The
+saturation margin is given by the saturation current of
+\SI{32.3}{\ampere} (at a \SI{30}{\percent} drop in inductance), compared with
+the hardware trip level of \SI{22}{\ampere} (Section~\ref{sec:protection}).
+Of the two, the saturation margin is the more important. If the inductor
+saturates, its inductance collapses and the current rises very quickly, which
+can destroy the switching devices.
 
 \subsection{Input capacitor bank}
 \label{sec:input-caps}
 
-The bank comprises two types serving different purposes: three
-\SI{39}{\micro\farad} polymer capacitors carrying the mean energy and the
-bulk of the low-frequency ripple, and eight \SI{2.2}{\micro\farad} ceramics
-supplying the fast switching peaks. The ceramics close the switching loop and
-must therefore sit physically against the switching devices, for the reason
-given in Section~\ref{sec:layout}.
+Two types of capacitor make up the input bank. Three \SI{39}{\micro\farad}
+polymer capacitors (Panasonic 100SXV39M, from the OS-CON series) supply the
+average current and most of the low-frequency ripple, and eight
+\SI{2.2}{\micro\farad} ceramic capacitors supply the fast current pulses
+during switching. The ceramic capacitors close the switching loop and must be
+placed next to the switching devices, for the reason given in
+Section~\ref{sec:layout}.
 
-The bank is sized by the input ripple current,
+The bank is sized for the input ripple current,
 \begin{equation}
 I_{\mathrm{rms}}(C_{\mathrm{in}}) = I_{\mathrm{out}} \sqrt{D(1-D)}
   = 14 \sqrt{0.5 \times 0.5} = \SI{7.0}{\ampere}\ \mathrm{rms}
 \label{eq:cin-ripple}
 \end{equation}
-whose worst case at $D = 0.5$ coincides exactly with the nominal operating
-point.
+which is highest at $D = 0.5$, the nominal operating point.
 
-The division of that current between the two types follows from the
-impedances. At
-\SI{100}{\kilo\hertz}, the eight ceramics derated for bias at
-\SI{48}{\volt} present approximately \SI{12}{\micro\farad} and an impedance
-of \SI{133}{\milli\ohm}, while the three polymers with
-\SI{30}{\milli\ohm} equivalent series resistance in parallel present
-\SI{17}{\milli\ohm}. The polymers therefore carry approximately
-\SI{90}{\percent} of the ripple, some \SI{2.1}{\ampere} each against a
-\SI{3}{\ampere} rating.
+The current divides between the two types according to their impedance. At
+\SI{100}{\kilo\hertz}, the eight ceramic capacitors provide approximately
+\SI{12}{\micro\farad} once derated for a bias of \SI{48}{\volt}, which
+corresponds to an impedance of \SI{133}{\milli\ohm}. The three polymer
+capacitors present \SI{17}{\milli\ohm} at the same frequency (their parallel
+equivalent series resistance of \SI{10}{\milli\ohm} plus the reactance). As
+a result, the polymer capacitors carry about \SI{90}{\percent} of the ripple
+current, approximately \SI{2.1}{\ampere} each for a rating of
+\SI{3}{\ampere}.
 
-That margin of \SI{30}{\percent} holds only below a case temperature of
+This margin of \SI{30}{\percent} applies only below a case temperature of
 \SI{105}{\celsius}, above which the rating falls to \SI{940}{\milli\ampere}.
-The bank is therefore adequate as designed and is one of the quantities the
-bench thermal measurement of Chapter~\ref{ch:bench} exists to confirm.
+As designed, the bank is adequate, and the case temperature of the polymer
+capacitors is one of the quantities to be measured in the thermal test of
+Section~\ref{sec:thermal}.
 
 \subsection{Current sense shunts and Kelvin connection}
 \label{sec:shunts}
 
-Current is measured across two shunts, of \SI{5}{\milli\ohm} at the array
-input and \SI{2}{\milli\ohm} at the battery output. The values differ because
-the currents do: the array delivers at most \SI{6.5}{\ampere}, giving
-\SI{32}{\milli\volt}, and the output carries \SI{14}{\ampere}, giving
-\SI{28}{\milli\volt}. Both dissipate under \SI{0.4}{\watt} in a 2512
-package rated at \SI{3}{\watt}.
+Two shunt resistors measure the current: R29, of \SI{5}{\milli\ohm}, at the
+array input and R30, of \SI{2}{\milli\ohm}, at the battery output. Their
+values differ because the currents differ. The array delivers at most
+\SI{6.5}{\ampere}, which gives \SI{32}{\milli\volt}, while the output
+carries
+\SI{14}{\ampere}, which gives \SI{28}{\milli\volt}. Both shunts dissipate
+less than \SI{0.4}{\watt} in a 2512 package rated for \SI{3}{\watt}.
 
-The connection of those shunts follows from arithmetic. The output shunt is \SI{2}{\milli\ohm}, while
-approximately \SI{5}{\milli\meter} of \SI{4}{\milli\meter}-wide one-ounce
-copper leading to it contributes some \SI{0.6}{\milli\ohm}. Sensing at the
-track rather than at the resistive element itself would measure
+How the shunts are connected has a large effect on the measurement. The
+output shunt has a resistance of \SI{2}{\milli\ohm}, while approximately
+\SI{5}{\milli\meter} of \SI{4}{\milli\meter}-wide, one-ounce copper track
+leading to it adds about \SI{0.6}{\milli\ohm}. If the voltage were sensed on
+the track instead of on the resistor itself, the measured value would be
 \begin{equation}
 14 \times (2 + 0.6)\,\si{\milli\ohm} = \SI{36}{\milli\volt}
 \quad\text{instead of}\quad
 14 \times 2\,\si{\milli\ohm} = \SI{28}{\milli\volt}
 \end{equation}
-an error of \SI{30}{\percent} in the quantity on which the tracking
-efficiency of Chapter~\ref{ch:testbench} depends.
+an error of \SI{30}{\percent} in the output current, which is used to compute
+the conversion efficiency in Chapter~\ref{ch:bench}.
 
-The Kelvin arrangement avoids this by separating the two functions: two
-conductors carry the current and two sense the voltage, connected exactly
-where the resistive element begins and ends. In a schematic the sense and
-force conductors are the same net and the layout tool is free to join them
-wherever convenient; net-tie components are placed to force the branch point
-onto the shunt pad itself.
+A Kelvin connection avoids this error. Two conductors carry the current and
+two separate conductors sense the voltage, connected exactly at the ends of
+the resistive element. In the schematic, however, the sense and force
+conductors belong to the same net and the layout tool could join them at any
+point. Net-tie components were therefore used to ensure that the connection
+is made on
+the shunt pad.
 
 \section{Gate drive}
 \label{sec:gate-drive}
 
-The high-side device requires a gate voltage referred to its source, which is
+The high-side device needs a gate voltage referred to its source, which is
 the switching node and therefore moves between 0 and \SI{48}{\volt} at the
-switching frequency. A bootstrap arrangement supplies it: while the low-side
-device conducts and the switching node sits near ground, a capacitor charges
-from the auxiliary rail through a diode; when the high-side device turns on,
-that capacitor rides up with the node and holds the gate above it.
+switching frequency. The driver, a TI UCC27211 (U1), obtains
+this voltage from a bootstrap circuit. While the low-side device conducts and
+the switching node is close to ground, the bootstrap capacitor C6 is charged
+from the \SI{12}{\volt} auxiliary supply through a diode. When the high-side
+device turns on, the capacitor follows the rise of the switching node and
+keeps the gate about \SI{12}{\volt} above it.
 
-The bootstrap capacitor is sized from the gate charge of
-Table~\ref{tab:mosfet} together with the driver quiescent current and the
-worst-case on-time, and gate resistors set the switching slew rate, trading
-switching loss against the Miller turn-on mechanism of
-Section~\ref{sec:synchronous} and against radiated emission. Pull-down
-resistors hold both gates low while the auxiliary supply is below its
-undervoltage lockout, so that the power stage cannot be brought up in an
-indeterminate state.
+C6 is \SI{100}{\nano\farad} and was sized from the gate charge in
+Table~\ref{tab:mosfet}. At each turn-on its voltage drops by
+$\Delta V = Q_g / C_6 = \SI{58}{\nano\coulomb} / \SI{100}{\nano\farad} =
+\SI{0.58}{\volt}$, which is small against the \SI{12}{\volt} driver supply.
+TI recommends 22 to \SI{100}{\nano\farad} for this driver, and the chosen
+value lies within that range. Because the capacitor is only recharged while
+the low-side device conducts, its recharge interval shortens as the duty
+cycle increases. The maximum duty cycle, $D_{\mathrm{MAX}} = 0.90$, was fixed
+before C6 from the headroom needed at low array voltage: with the array at
+\SI{30}{\volt} and the battery fully charged, \SI{14}{\ampere} requires a
+duty cycle of 0.85. The capacitor was then sized for the
+\SI{1}{\micro\second} interval that this limit leaves. With the resistance of
+the internal diode of the driver, the charging time constant is
+\SI{55}{\nano\second} and the capacitor recharges fully within that
+interval.
 
-\section{Analogue front end}
+Gate resistors R10 and R12, of \SI{4.7}{\ohm}, set the switching speed as a
+compromise between switching losses, the Miller turn-on effect described in
+Section~\ref{sec:synchronous} and radiated emissions. Their value is a
+starting point and may be adjusted on the bench. Pull-down resistors of
+\SI{10}{\kilo\ohm} (R11 and R13 at the driver inputs, R31 and R32 at the
+MOSFET gates) ensure that both devices stay off while the microcontroller is
+not driving them. This is the case during power-up, during a reset or when a
+pin is left at high impedance.
+
+\section{Analog front end}
 \label{sec:front-end}
 
-The controller requires four measurements: array voltage, array current,
-battery bus voltage and output current. Currents are measured by current-sense
-amplifiers across the shunts of Section~\ref{sec:shunts}, and voltages by
-resistive dividers.
+The controller uses four electrical measurements and the inductor
+temperature. These are the array voltage and current, the battery bus
+voltage and the output current, together with the reading of an NTC
+thermistor placed next to the inductor.
 
-The dividers are not purely resistive: each carries a capacitor forming a
-low-pass filter with the divider impedance. That pole is not incidental to the
-control problem but part of it, appearing in the loop transfer function of
-Chapter~\ref{ch:control} alongside the plant, and its placement is a
-compromise between attenuating switching noise and preserving phase margin.
+INA240A2 amplifiers, with a gain of 50, measure the currents across the
+shunts of Section~\ref{sec:shunts}. On the output shunt, \SI{14}{\ampere}
+corresponds to \SI{1.40}{\volt} at the amplifier output and the
+\SI{22}{\ampere} trip threshold to \SI{2.2}{\volt}. Supplied at
+\SI{3.3}{\volt}, the amplifier saturates as its output approaches that
+voltage, at about \SI{32.5}{\ampere} for the typical datasheet value and
+\SI{31}{\ampere} in the worst case (both above the trip threshold). Since
+the reference inputs of both amplifiers are tied to ground, the measurement
+is unidirectional and a reversed inductor current reads as zero. For this
+reason, the firmware imposes a lower limit on the duty cycle, $d_{\min}$, at
+the point where the inductor current falls to zero
+(Section~\ref{sec:control-layer}).
+
+Resistive dividers measure the voltages. Each divider includes a
+\SI{10}{\nano\farad} capacitor that forms a low-pass filter with the divider
+resistance. Only the pole of the array divider, at \SI{1672}{\hertz}, enters
+the transfer function of the voltage loop of Chapter~\ref{ch:control}, since
+the array voltage is the regulated quantity. Its position is a compromise
+between attenuating switching noise and preserving phase margin, which the
+pole reduces by one to four degrees (Section~\ref{sec:loop}).
 
 \subsection{Synchronous sampling}
 \label{sec:sampling}
 
-The inductor current carries the \SI{2.55}{\ampere} triangular ripple of
-Section~\ref{sec:ripple}. Sampling it at an arbitrary instant returns an
-arbitrary point on that triangle, so an unsynchronised measurement of a
-\SI{14}{\ampere} mean carries an error of up to \SI{\pm 1.3}{\ampere},
-approximately \SI{9}{\percent}, distributed according to when the conversion
-happened to fall.
+The inductor current has the triangular ripple of \SI{2.55}{\ampere}
+described in Section~\ref{sec:ripple}. Sampled at an arbitrary instant, it
+can take any value along this triangle. A measurement of a
+\SI{14}{\ampere} mean current that is not synchronized with the switching
+therefore has an error of up to \SI{\pm 1.3}{\ampere} (approximately
+\SI{9}{\percent}) that depends on when the conversion takes place. Filtering
+the current signal to remove this ripple is not possible, because the same
+node feeds the hardware trip comparator (Section~\ref{sec:protection}) and a
+filter would delay the protection.
 
-The average of a triangular waveform lies at its midpoint in time, so the
-conversion must be triggered at the centre of the conduction interval. This
-is arranged in hardware rather than in software: the HRTIM compare register
-that triggers the ADC is set to
+Since the average value of a triangular waveform occurs at the midpoint of
+the rising or falling interval, the conversion must be triggered at the
+center of the conduction interval. The HRTIM generates the ADC trigger
+through a compare register of the timer that drives the half bridge, set to
 \begin{equation}
-\mathrm{MCMP} = \frac{\mathrm{MPER} \times D}{2}
+\mathrm{CMP3} = \frac{\mathrm{PER} \times D}{2}
 \label{eq:adc-trigger}
 \end{equation}
-so that the trigger tracks the duty cycle automatically as the operating
-point moves.
+where PER is the counter period. As this instant depends on the duty cycle,
+the firmware rewrites the compare register every time the duty cycle is
+updated, and the two compare registers take effect at the start of the same
+period.
 
-The consequence for the firmware is stated here because it is a consequence
-of the hardware: a software-triggered conversion compiles, runs, and produces
-plausible currents, while poisoning every current measurement with an error
-that depends on latency and is therefore neither constant nor detectable by
-inspection.
+This requirement has a consequence for the verification of the firmware. If
+the conversion were triggered by software, the firmware would run normally
+and give plausible current values, but every current measurement would
+include an error that depends on the software latency. Since this error is
+neither constant nor visible in the data, it would be hard to detect. The
+position of the trigger was therefore measured directly against the counter of the timer on a development board
+(Section~\ref{sec:hal-verification}).
 
 \section{Auxiliary supply}
 \label{sec:aux-supply}
 
-The controller cannot start the converter until it is powered, and the
-converter output is not available until the controller starts. The auxiliary
-supply resolves this by taking its input directly from the array rather than
-from the converter output, stepping it down to an intermediate rail and then
-to the logic rail.
+The controller must be powered before it can start the converter, but the
+converter output is only available once the controller is running. For this
+reason, the auxiliary supply takes its input directly from the array. An
+LM5164 switching regulator steps the array voltage down to \SI{12}{\volt},
+which supplies the gate driver, and a MagI3C module steps the \SI{12}{\volt}
+down to the \SI{3.3}{\volt} logic supply.
 
-Its undervoltage lockout is set at \SI{18}{\volt}, so that the system does not
-attempt to start against a weakly illuminated array, which would otherwise
-produce repeated start attempts that collapse the array voltage and abort.
+The undervoltage lockout of the LM5164 turns on at \SI{18}{\volt} and off
+at \SI{16.8}{\volt}. This threshold prevents the system from trying to start
+with a weakly illuminated array, in which case each start attempt would pull
+the array voltage down and fail, and the system would keep trying to
+restart. Normal operation is not affected, since the threshold lies well
+below the lowest maximum power point voltage in the envelope (about
+\SI{35}{\volt}).
+
+Upstream of the input shunt sits the auxiliary supply. Its consumption of
+about \SI{0.5}{\watt} is not measured by any sensor and lies outside the
+boundary used to define the conversion efficiency. With both MOSFETs off,
+there is also a path from the battery to the input through the body diode of
+Q1. At night this path holds the input voltage near \SI{23}{\volt}, above the
+lockout threshold, and the board stays powered. The absence of the array is
+therefore detected by the firmware (Section~\ref{sec:supervisor}).
 
 \section{Protection}
 \label{sec:protection}
 
-Protection is layered, the layers differing by orders of magnitude in
-response time.
+The protection scheme consists of several layers with response times that
+differ by orders of magnitude, as listed in Table~\ref{tab:protection}.
 
 \begin{table}[htbp]
 \centering
@@ -291,39 +366,46 @@ Current limit & \SI{14}{\ampere} & ms & software control loop \\
 Hardware trip & \SI{22}{\ampere} & \textless\,\SI{1}{\micro\second} & comparator and DAC driving the HRTIM fault input \\
 Inductor saturation & \SI{32.3}{\ampere} & --- & physical limit, never to be reached \\
 Thermal derating & NTC & s & firmware reduces the current limit \\
-Auxiliary UVLO & \SI{18}{\volt} & --- & does not start on a weak array \\
+Auxiliary UVLO & \SI{18}{\volt} & --- & prevents start-up on a weakly illuminated array \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{The hardware trip threshold}
+\subsection{Hardware trip threshold}
 \label{sec:trip}
 
-The gap between the \SI{14}{\ampere} software limit and the \SI{22}{\ampere}
-hardware trip requires justification, since a narrower gap would trip on
-genuine transients and a wider one would permit currents the inductor cannot
-carry.
+The hardware trip threshold of \SI{22}{\ampere} was chosen for the gap it
+leaves above the software limit of \SI{14}{\ampere}. A smaller gap would
+cause trips during normal transients, and a larger one would allow currents
+close to the saturation current of the inductor.
 
-The justification is that the peak following a step change in irradiance is
-governed by the input capacitance and the inductor rather than by the control
-loop, so no control law would prevent it. The testbench of
-Chapter~\ref{ch:testbench} measures this directly. Under an instantaneous step from 400 to
-\SI{1000}{\watt\per\meter\squared}, the current peaks at
-\SI{19.763}{\ampere} \SI{0.60}{\milli\second} after the step, which is six
-control periods and therefore before any loop can respond. The attribution to
-the inductor and capacitor is confirmed by independent arithmetic: raising
-the current by \SI{14.1}{\ampere} in \SI{600}{\micro\second} requires
-\SI{23500}{\ampere\per\second}, which demands the array voltage some
-\SI{2.65}{\volt} above equilibrium, consistent with the input capacitance
-absorbing the excess photocurrent and the inductor subsequently overshooting.
+After a step in irradiance, the current peak is set by the input capacitance
+and the inductor and occurs before the control loop can react. This peak was
+obtained with the simulation environment of Chapter~\ref{ch:testbench}, with
+the bus at \SI{20}{\volt} and the array at \SI{0}{\celsius} (conditions
+under which the array can supply more than \SI{14}{\ampere}, as noted in
+Section~\ref{sec:topology}). For an instantaneous step from 400 to
+\SI{1000}{\watt\per\meter\squared}, the current reaches a peak of 19.70 to
+\SI{19.76}{\ampere} (the value depends on the phase of the tracker) about
+\SI{0.6}{\milli\second} after the step. That is six control periods later,
+before the loop has time to respond. After the peak, the voltage loop holds
+the current between 14.1 and \SI{14.4}{\ampere}, close to the maximum the
+array supplies under these conditions, until the current loop takes over 25
+to \SI{35}{\milli\second} after the step and fixes the current at
+\SI{14.00}{\ampere}. A simple calculation confirms that the peak is caused
+by the inductor and the input capacitor. Increasing the current by
+\SI{14.1}{\ampere} in \SI{600}{\micro\second} requires a rate of
+\SI{23500}{\ampere\per\second}, which corresponds to an array voltage about
+\SI{2.65}{\volt} above equilibrium. This is consistent with the input
+capacitance absorbing the excess photocurrent, followed by an overshoot of
+the inductor current.
 
-The measured peak consumes \SI{72}{\percent} of the margin, which invites the
-conclusion that the margin is tight. That conclusion does not survive the
-next measurement. An instantaneous step delivers the entire irradiance change
-to the input capacitor at once and does not occur in the atmosphere. Under
-the harshest ramp in the stimulus matrix, \SI{5}{\percent} per
-\SI{10}{\milli\second}, which represents a cloud edge, the peak is
-\SI{14.393}{\ampere}.
+This peak corresponds to \SI{72}{\percent} of the margin between 14 and
+\SI{22}{\ampere}. An instantaneous step, however, applies the whole change in
+irradiance to the input capacitor at once, which does not happen in
+practice. For the fastest ramp in the set of stimuli (\SI{5}{\percent} per
+\SI{10}{\milli\second}, which models the edge of a cloud), the peak is 14.39
+to \SI{14.45}{\ampere}.
 
 \begin{table}[htbp]
 \centering
@@ -333,51 +415,83 @@ the harshest ramp in the stimulus matrix, \SI{5}{\percent} per
 \toprule
 Stimulus & Peak & Fraction of margin \\
 \midrule
-Instantaneous step & \SI{19.763}{\ampere} & \SI{72}{\percent} \\
-Ramp at \SI{5}{\percent} per \SI{10}{\milli\second} & \SI{14.393}{\ampere} & \SI{4.9}{\percent} \\
+Instantaneous step & 19.70 to \SI{19.76}{\ampere} & 71 to \SI{72}{\percent} \\
+Ramp at \SI{5}{\percent} per \SI{10}{\milli\second} & 14.39 to \SI{14.45}{\ampere} & 4.9 to \SI{5.7}{\percent} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The margin is therefore consumed to \SI{72}{\percent} only by a stimulus that
-does not physically occur, and covers the idealised case with room to spare.
-It remains justified, but as a backstop against transients faster than the
-control loop, and not as a tightly dimensioned limit. The distinction is
-stated because the opposite claim was made before the measurement existed.
+Table~\ref{tab:trip-margin} compares the two results, obtained with four
+phases of the tracker at the instant of the stimulus. Only the idealized step
+uses a large part of the margin, and even in that case the current stays
+below the threshold. The hardware trip threshold is therefore adequate as a
+protection against transients faster than the control loop.
 
-\subsection{Fault policy}
+\subsection{Fault handling}
 \label{sec:fault-policy}
 
-The HRTIM fault input latches, so any trip, however brief, disables the power
-stage until cleared. The supervisor of Chapter~\ref{ch:firmware} therefore
-clears the fault, waits a cooldown interval, and rearms, latching off
-permanently only after a bounded number of attempts. That policy is exercised
-end to end in Chapter~\ref{ch:testbench}, where the interval between the
-comparator disabling
-the stage and the firmware observing it is measured at \SI{97}{\milli\second}.
+Because the HRTIM fault input is latched, any trip, however short, disables
+the power stage until the fault is cleared. After a trip, the supervisor
+described in Section~\ref{sec:supervisor} waits \SI{0.5}{\second} and
+requests the clearing of the latched fault, which the calling code carries
+out through the function \texttt{hal\_fault\_clear()}. On the next call it
+checks whether the condition persists, and only then rearms the converter.
+On the fifth consecutive fault episode (that is, after four rearms), the
+converter latches off. If the fault persists, this happens about
+\SI{3}{\second} after the trip. Only after \SI{60}{\second} without faults
+is the episode count reset. Overtemperature is handled differently, as the
+converter stops at \SI{110}{\celsius} without spending attempts and resumes
+when the inductor temperature falls to \SI{90}{\celsius}.
+
+On the board, \texttt{hal\_fault\_clear()} clears the latched fault, and the
+fault continues to be reported while the overcurrent persists, as verified on
+a development board (Section~\ref{sec:hal-verification}). The complete retry
+sequence was verified in simulation. In Chapter~\ref{ch:testbench}, an
+interval of \SI{97}{\milli\second} is measured between the comparator
+disabling the power stage and the firmware detecting the fault, which results
+from the supervisor running at \SI{10}{\hertz}.
 
 \section{Layout}
 \label{sec:layout}
 
-Two layout rules follow from the physics of Section~\ref{sec:synchronous} and
-are not recoverable by any later correction.
+The printed circuit board has four layers. Its second layer is a continuous
+ground plane, with no tracks, separated from the top layer by a
+\SI{0.109}{\milli\meter} prepreg. Three aspects drove the layout: the
+switching loop, the return current path and the gate loop.
 
-The first concerns the switching loop, the path carrying the high-frequency
-current through the two devices and the ceramic input capacitors. Its
-enclosed area is an inductance in series with a current changing at
-\SI{2.4e9}{\volt\per\second}, and the resulting voltage appears across the
-devices as overshoot. This is why the ceramics of
-Section~\ref{sec:input-caps} sit against the devices rather than beside the
-polymers.
+The switching loop is formed by the two switching devices and the ceramic
+input capacitors, and it carries the high-frequency current. When Q1 turns
+off and Q2 turns on, the current in this loop changes by \SI{14}{\ampere} in
+approximately \SI{20}{\nano\second} (\SI{7e8}{\ampere\per\second}). The area
+enclosed by the loop behaves as a parasitic inductance. Each nanohenry
+produces an overshoot of \SI{0.7}{\volt} across the devices. Since the
+MOSFETs are rated for \SI{100}{\volt} and the input voltage can reach
+\SI{64.3}{\volt}, the margin for this overshoot is \SI{36}{\volt}. To limit
+this inductance, the ceramic capacitors of Section~\ref{sec:input-caps} were
+placed next to the devices, and the resulting loop area is
+\SI{30}{\milli\meter\squared}. This is the crucial rule of the layout,
+because it is the only one whose violation cannot be corrected after
+manufacture.
 
-The second concerns return current, which follows the path of least impedance
-rather than the shortest path. Above a few hundred kilohertz that path lies
-directly beneath the outgoing track, so any break in the reference plane
-under a fast signal forces the return around the break and enlarges the loop
-the designer believed had been minimised.
+Return current follows the path of lowest impedance. Above a few kilohertz
+the impedance is dominated by inductance, and this path lies in the reference
+plane, directly under the signal track. Any gap in the plane under a fast
+signal forces the return current to go around it, which increases the loop
+area. For this reason the second layer carries no tracks, and the thin
+dielectric between the first and second layers keeps the return path close
+to the forward path.
 
-Test points are provided on the switching node, the gate signals, the
-auxiliary rails and the sense outputs, with the constraint that the high-side
-gate-source voltage is referred to the switching node and cannot be probed
-with a ground-referenced instrument. Only the low-side gate pair is
-measurable with an ordinary probe, and the board provides access accordingly.
+The gate loop must be short to keep the gate-source impedance of Q2 low
+during the transitions of the switching node
+(Section~\ref{sec:synchronous}). Pull-down resistors R11 and R13 were placed
+on the bottom side, under pins 5 and 6 of driver U1, to keep their loop as
+small as possible.
+
+Test points are provided on the switching node (TP1, with a short probe
+ground at window 5 of the solder mask), on the low-side gate (windows 6
+and 7) and on the auxiliary supplies (TP9, \SI{12}{\volt}, and TP10,
+\SI{3.3}{\volt}). Windows 1 to 4 of the mask are Kelvin voltage sense points
+next to the input and output terminals, used for the efficiency measurement
+of Chapter~\ref{ch:bench}. Since the gate-source voltage of Q1 is referred to
+the switching node, only the low-side gate can be measured with a standard
+ground-referenced probe.

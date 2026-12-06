@@ -1,133 +1,216 @@
 \chapter{Conclusions}
 \label{ch:conclusions}
 
+This chapter summarizes the main results of the work, the limitations that
+apply to it as a whole and the tasks that would reduce the uncertainties
+that remain.
+
 \section{Results}
 \label{sec:conclusions-results}
 
-This work set out to determine the power electronics requirements of a
-solar-powered UAV for persistent wildfire surveillance, to design and
-characterise a converter meeting them, and to measure the tracking efficiency
-of the implemented algorithm. Four results are carried out of it.
+The first objective of this work was to determine the power electronics
+requirements of a solar-powered UAV for persistent wildfire surveillance. A
+converter that meets them was then to be designed and characterized,
+together with its control law and tracking algorithm, and the tracking
+efficiency of the implemented algorithm evaluated. In previous solar UAV
+projects involving this institution (the LEEUAV program and the work of
+Saloio et al.), a commercial MPPT converter was used.
 
-The first is negative and is the principal one. The premise on which the
-study was initiated held that tracking efficiency would govern the
-feasibility verdict, with an attributed range of
-\SIrange{450}{900}{\watt\hour}. The decomposed energy model of
-Chapter~\ref{ch:energy-model} gives an amplitude of \SI{114}{\watt\hour}
-across the declared band of that factor, against \SI{1886}{\watt\hour} for
-the mission window and \SI{1699}{\watt\hour} for the meteorology of the year
-flown. The premise is wrong by an order of magnitude, and the levers of
-magnitude comparable to the window are the flight load and the array area.
-The converter is accordingly justified not by its contribution to the verdict
-but as the closure of the largest uncertainty this column is able to reduce,
-and as the subsystem that comparable local work bought from a catalogue
-instead of designing.
+According to the energy model of Chapter~\ref{ch:energy-model}, tracking
+efficiency has a much smaller effect on the feasibility of the mission than
+was assumed at the start of the study. At that point, the effect was
+estimated at \SIrange{450}{900}{\watt\hour}. Over its plausible range,
+tracking efficiency changes the unmet energy by \SI{114}{\watt\hour}, almost
+the same as conversion efficiency. The choice of mission window changes it by
+\SI{1999}{\watt\hour}, and the weather of the year has an effect of the same
+order. Only the flight load has a comparable effect, and the array area has
+about a quarter of the effect of the window. Of these quantities, only
+tracking and conversion efficiency can be measured or improved in this work.
 
-The second is that the feasibility verdict is not stable. Over the five years
-examined, sustainable power in the same mid-September window ranges from 36.7
-to \SI{53.1}{\watt} against a \SI{45}{\watt} flight load, so the verdict
-changes sign within ordinary meteorological variability, while in July the
-mission closes with margin in every year tested. Two subsidiary results
-follow. A comparison of totals is not a criterion: the 2018 window has
-sustainable power above the load and still leaves \SI{291}{\watt\hour} of
-demand unserved, which is why the persistence criteria of
-Section~\ref{sec:persistence} were reformulated around unmet energy and
-drain. And additional battery capacity does not improve the outcome anywhere
-within the available mass margin, the degradation being monotonic, because
-the binding constraint is the weekly balance and not the nocturnal crossing.
+Feasibility depends on the weather. Over the five years examined, the
+sustainable power in the same mid-September window varies between 36.8 and
+\SI{53.3}{\watt} against a flight load of \SI{45}{\watt}. Two of the five
+years are persistent, and this count is an upper bound, since either of them
+ceases to be persistent with a single uncertainty at the unfavorable end of
+its band. Over all seven-day windows starting between June and mid-October,
+no month is persistent in every year. July is the best, with
+\SI{77}{\percent} of the windows, and September stands at \SI{51}{\percent}
+(Table~\ref{tab:season}).
 
-The third concerns the control design. The plant resonance moves by a factor
-of 2.2 and its damping by a factor of thirty across the operating envelope,
-the array behaving as a stiff source near open circuit and as a current
-source near short circuit. With a fixed-gain integrator, a pre-warped notch
-and the sensor pole and transport delay included, the loop gain decreases
-monotonically above crossover and does not return to \SI{0}{\decibel} at any
-operating point, remaining between $-11$ and \SI{-30}{\decibel} at the
-resonance. The crossover varies by a factor of 4.4 as a direct consequence of
-the DC gain varying as $1/d_0^2$, which fixed gain does not avoid.
+The average power balance is not a sufficient criterion. In 2018 the
+sustainable power is above the load, yet part of the demand is left
+unserved. For this reason, the persistence criteria of
+Section~\ref{sec:persistence} are based on the unmet energy and the drain. A
+larger battery does not improve the result within the available mass margin
+either, because the additional mass increases the consumption in flight by
+more than the capacity it adds (Section~\ref{sec:mass-tradeoff}).
 
-The fourth concerns the testbench. Executing the production firmware in
-lock-step against a non-linear closed-loop plant model measures a quantity no
-datasheet states and that outdoor testing cannot obtain, because the
-comparison requires illumination that repeats between runs. Every measured
-tracking loss falls inside the range published for perturb and observe, the
-cloud-edge figure of \SI{3.76}{\percent} agreeing closely with a field
-measurement under broken cloud obtained by an entirely independent route. The
-arrangement additionally identified four firmware defects, all of them
-defects of interaction between modules and none detectable by a module test,
-and quantified the interaction between the global sweep and the bypass
-topology: under the committed grouping of two groups of 42 cells and deep
-shading the global maximum lies below the lower reference clamp and
-\SI{55.2}{\percent} of the available power is lost structurally, whereas
-aligning the groups with the three spanwise panels removes the loss entirely.
+Across the envelope, the resonant frequency of the plant depends on the duty
+cycle at the operating point and varies between 848 and \SI{1901}{\hertz}.
+Its damping depends on the incremental conductance of the array and varies by
+a factor of about thirty, from its highest value near open circuit, where the
+array behaves as a stiff voltage source, to its lowest near short circuit,
+where it behaves as a current source. With a fixed-gain integrator and a
+prewarped notch filter, and with the sensor pole and the transport delay
+taken into account, the phase margins lie between \ang{67} and \ang{87}.
+Above crossover, the loop gain decreases monotonically and does not return to
+\SI{0}{\decibel} at any operating point. Both the DC gain and the crossover
+frequency vary by a factor of 4.4.
+
+In the closed-loop simulation, the production firmware runs in lock step
+with a non-linear model of the array and the converter. This allowed the
+tracking efficiency to be evaluated under repeatable conditions. Under
+uniform illumination, the efficiency is \SI{99.99}{\percent} in steady state
+and 99.7 to \SI{99.8}{\percent} during a \SI{30}{\degree\per\second}
+maneuver. These losses are below those published with the EN 50530
+standard, although the maneuver is faster than the fastest ramp of that
+standard (Section~\ref{sec:lit-comparison}).
+
+During a cloud edge fifty times faster than those ramps, the efficiency lies
+between 89.4 and \SI{96.2}{\percent}. It depends on the phase of the
+algorithm when the stimulus begins, because perturb and observe tracking
+drifts in the direction it had when the irradiance rises. Each case was
+therefore tested with eight start phases.
+
+Four defects that the automated tests then in place had not detected were
+also found in simulation (Section~\ref{sec:defects}), three in the firmware
+and one in the interface with the plant model. The first three arose from
+the interaction between modules. The fourth was an omission. A function for
+clearing the latched fault was declared but empty and never called, and the
+unit tests could not detect it because they received the fault as an
+argument.
+
+The hardware abstraction layer of the board was implemented and verified on
+a development board with the same microcontroller, without external wiring
+(Section~\ref{sec:hal-verification}). On that board, the dead time generated
+by the HRTIM is about \SI{100}{\nano\second}, with no overlap of the two
+outputs, and the ADC is triggered at the midpoint of the on-time and follows
+the duty cycle. The control loop runs at one period per
+\SI{100}{\micro\second} with no overrun. When an overcurrent occurs, the trip
+disables the outputs, and it cannot be cleared while the overcurrent
+persists.
+
+Finally, in a model with three panels of similar span (like those of the
+reference aircraft), the simulation showed that partial shading requires two
+measures together. With the initial bypass configuration of two groups of 42
+cells and deep shading, the global maximum lies below the lower limit of the
+voltage reference and \SI{55.2}{\percent} of the available power is lost.
+With three groups of 28 cells, one per panel of the model, perturb and
+observe tracking without the sweep captures only \SI{33.4}{\percent} of the
+available power in the same case. Adding the global sweep raises the capture
+to \SI{100}{\percent} in every case of Table~\ref{tab:shading}. The result
+also holds with unequal divisions of the cells among the three pieces of the
+wing and with the cells at \SI{60}{\celsius}, where the tracker still
+extracts nearly all of the global maximum. Since roll alone produces this
+mismatch only with the sun low and in clear-sky years, the benefit depends
+mainly on the local shadow of the actual aircraft.
 
 \section{Limitations}
 \label{sec:conclusions-limits}
 
-The nine limitations of Section~\ref{sec:limitations} qualify the energy
-model and are not repeated here. Three constraints bear on the work as a
-whole.
+Section~\ref{sec:limitations} lists the nine limitations of the energy model.
+Those that apply to the work as a whole are summarized below, and some of
+them restate limitations L3, L7 and L8 of that section.
 
-The tracking efficiencies of Chapter~\ref{ch:testbench} are measured against
-a deterministic plant representing neither quantisation, sensor noise nor
-switching ripple. They bound the algorithm against its own model, which is
-why the conservative placeholder of \num{0.98} and not the measured value is
-carried in Equation~\eqref{eq:loss-chain}. By the taxonomy of
-Section~\ref{sec:validation} the arrangement is software-in-the-loop, one
-level below the hardware-in-the-loop practice established in this research
-group, the timing on the target having been established by a separate
-measurement.
+The tracking efficiencies of Chapter~\ref{ch:testbench} were obtained with a
+deterministic plant model without sensor noise or switching ripple. They
+therefore describe the performance of the algorithm on its own model. In
+Equation~\eqref{eq:loss-chain}, the value of \num{0.98} is a provisional
+value within the published range. It was not replaced by the simulated
+values, which depend on the illumination condition.
 
-The bench characterisation of Chapter~\ref{ch:bench} is a protocol and not a
-result. The converter has been fabricated but is not yet populated in full,
-and the conversion efficiency of \num{0.97} in Equation~\eqref{eq:loss-chain}
-therefore remains a design estimate. The series resistance of
-Table~\ref{tab:rl}, on which the damping of the plant model depends, was
-derived from four contributions and has not been measured.
+The simulation environment is of the software-in-the-loop type. Since the
+firmware also runs on the computer, the environment sits below the
+hardware-in-the-loop setup of Athayde et al., in which the code runs on the
+microcontroller (Section~\ref{sec:classification}). Execution time was
+measured separately on an STM32G474RE (Nucleo board), with the production
+clock and memory configuration. In the worst case, the control routine alone
+occupies \SI{1.22}{\percent} of the control period.
 
-The mission window analysis rests on five years of satellite-derived
-meteorology for one site. The sample is small for the quantity the analysis
-identifies as dominant, and the direct-diffuse decomposition, which enters
-the chordwise curvature factor directly, is the least reliable part of that
-product and its uncertainty is not propagated.
+The printed circuit board has been manufactured, assembled and brought up
+following Section~\ref{sec:bringup}. It powers up, runs the firmware, reads
+its voltage channels and switches at reduced voltage without load, which are
+the tests that the available equipment allows. Therefore, the conversion
+efficiency of \num{0.97} in Equation~\eqref{eq:loss-chain} remains a design
+estimate. Nor has the series resistance of Table~\ref{tab:rl}, which enters
+the damping of the plant model, been measured. It was calculated from four
+contributions. Although the hardware abstraction layer was verified on a
+development board, the assignment of the analog inputs, the trip threshold
+and the dead time at the gates depend on the assembled board and the gate
+driver.
+
+The experimental part is limited by the equipment of the FST Lisboa team.
+Its bench supply does not reach the nominal input voltage, and the team has
+no usable load, oscilloscope probes or photovoltaic cells, nor access to the
+DEEC laboratory. Only the tests without a load in
+Table~\ref{tab:test-plan} can be carried out. Without probes, the first
+switching can only be verified through the supply current and the output
+voltage. The efficiency sweep, the plant validation, the closed-loop tests,
+the thermal test and the measurement of tracking efficiency with a real
+photovoltaic characteristic are left for future work.
+
+The mission window analysis is based on five years of satellite-derived
+meteorological data for a single site, which is a small sample for the
+factor with the largest effect on the results. In addition, the uncertainty
+of the direct-diffuse split used in the curvature factor is not propagated.
 
 \section{Future work}
 \label{sec:future-work}
 
-The following follow directly from the results above, in the order in which
-they would close the largest remaining gaps.
+The following tasks would reduce the uncertainties that remain:
 
-The bench characterisation of Chapter~\ref{ch:bench} should be executed as
-written, the tables being filled and the conversion efficiency substituted
-into Equation~\eqref{eq:loss-chain}. The plant validation with and without
-the input damping branch is the measurement of greatest value in that
-chapter, since it tests the derived series resistance against hardware.
+\begin{itemize}
+\item The experimental characterization of Section~\ref{sec:further-tests}
+should be carried out with a supply of up to \SI{58}{\volt}, a load of about
+\SI{300}{\watt} and oscilloscope probes, and the measured conversion
+efficiency should replace the estimate used in
+Equation~\eqref{eq:loss-chain}. The dead time should then be tuned against
+the gate-source voltage of the low-side device, and the gains of the current
+channels calibrated with a known current. Measuring the input resonance with
+and without the damping branch would validate the damping model of the
+plant, together with the calculated series resistance
+(Section~\ref{sec:plant-validation}).
 
-The persistence result should be restated as a frequency over the full
-available meteorological record instead of a verdict on five individual
-years, which the present model supports without modification. Extending the
-simulation from one week to a season would also close limitation L5, under
-which an erosion at the drain threshold exhausts the usable range in
-approximately six months while being classified as persistent throughout.
+\item The frequency of persistence in Table~\ref{tab:season} should be
+computed over a meteorological record longer than the five years examined,
+and combined with the uncertainty bands, since the persistent years lie close
+to the limit. Simulating a whole season instead of one week would also
+permit a check of the slow erosion described in limitation L5. An erosion
+equal to the drain threshold would bring the night minimum down to the lower
+limit in about four weeks, while the window would still be classified as
+persistent.
 
-The bypass topology should be changed from two groups of 42 cells to three
-groups of 28 aligned with the spanwise panels. The change is one of wiring
-and costs nothing, and Section~\ref{sec:shading} shows it removes the
-structural loss under partial shading completely. Establishing how much
-energy this recovers over a mission requires the distribution of roll angle
-from the trajectory column, which is the one input needed to complete the
-argument for the global sweep.
+\item The bypass groups should be aligned with the pieces of the wing of the
+actual aircraft, and the shading analysis repeated with the real position of
+the joints and the shadow of the tail. The global sweep already exists in the
+firmware and costs 4.1 to \SI{6.6}{\watt\hour} per seven-day window
+(Section~\ref{sec:sweep}). Through roll, the mismatch that it corrects
+occurs in less than \SI{1}{\percent} of the energy in clear-sky years, even
+in a continuous orbit. Whether the sweep pays off therefore depends on the
+local shadow and on the flight plan, which are specific to each aircraft and
+trajectory.
 
-The plateau limitation of Section~\ref{sec:plateau} remains open away from
-the zero-power case. At dawn the array delivers a few watts, above the
-detection threshold, and the inversion on equality can hold the reference
-stationary. A scheme that distinguishes a true peak from a plateau, by
-perturbation history or by a periodic forced excursion, would close it.
+\item Perturb and observe tracking drifts in the direction it had when the
+irradiance rises quickly (Section~\ref{sec:contamination}). A variant that
+separates the change in power caused by the perturbation from that caused by
+the irradiance, for example with an additional measurement in the middle of
+each period, would remove the dependence on the phase observed in the cloud
+edges.
 
-Finally, the arrangement of Chapter~\ref{ch:testbench} should be raised to
-processor-in-the-loop by executing the firmware on the target while the plant
-continues to be integrated on the host. The timing measurement of
-Section~\ref{sec:timing} shows the control step consumes \SI{1.22}{\percent}
-of the period, so the margin exists; what the change would add is the
-arithmetic, interrupt latency and peripheral behaviour of the real processor,
-which the present arrangement replaces with those of the host.
+\item When the power is not zero, the plateau problem of
+Section~\ref{sec:plateau} remains unresolved. At dawn the array delivers a
+few watts, above the detection threshold, and with the quantization of the
+board ADC two consecutive readings can be equal and keep the reference
+still. The energy at stake is limited. In the hours in which the array
+delivers less than \SI{10}{\watt}, only 0.4 to \SI{0.7}{\percent} of the
+energy of a seven-day window is harvested, and the loss is a fraction of
+that. A method that distinguishes a true maximum from a plateau, for example
+based on the history of the perturbations or on a periodic forced step,
+could solve this problem.
+
+\item The simulation environment of Chapter~\ref{ch:testbench} should be
+extended to processor-in-the-loop tests, with the firmware running on the
+target processor and the plant model on the computer. These tests would add
+the arithmetic and data types of the real processor to the current
+verification.
+\end{itemize}

@@ -1,13 +1,6 @@
-% =====================================================================
 % Power Electronics for a Solar-Powered UAV
-% Rodrigo Silva Basilio - Instituto Superior Tecnico
-%
-% Rebuilt 1 September 2026 from relatorio_v8, whose original source was
-% lost. See RECOVERY.md for what was recovered, what was verified, and
-% what still needs review.
-%
-% Build:  make        (or: latexmk -pdf main.tex)
-% =====================================================================
+% Rodrigo Silva Basilio, Instituto Superior Tecnico
+% Build: make (or latexmk -pdf main.tex)
 \documentclass[11pt,a4paper,twoside]{report}
 
 % ---- Encoding and language ------------------------------------------
@@ -18,10 +11,7 @@
 \usepackage[english]{babel}
 
 % ---- Typeface -------------------------------------------------------
-% mathptmx is Times for text and maths together. It ships with every
-% TeX Live install, so this document builds anywhere without a font
-% hunt. That portability is the point: the previous source was lost
-% partly because it depended on a toolchain that no longer exists.
+% Times for text and maths; ships with every TeX Live install.
 \usepackage{mathptmx}
 \usepackage[scaled=0.87]{helvet}   % sans, for headings
 \usepackage{courier}               % mono, for identifiers
@@ -65,7 +55,7 @@
        \large Design, Control and Closed-Loop Model-Based Validation of a\\
        Maximum Power Point Tracking Converter}
 \author{Rodrigo Silva Bas\'ilio}
-\date{Instituto Superior T\'ecnico, Universidade de Lisboa}
+\date{December 2026}
 
 \begin{document}
 
@@ -80,12 +70,13 @@ Maximum Power Point Tracking Converter\par}
 \vspace{3em}
 {\large Rodrigo Silva Bas\'ilio\par}
 \vspace{1em}
-{Instituto Superior T\'ecnico, Universidade de Lisboa\par}
+{December 2026\par}
 \vspace{2em}
-{Supervisors: Alexandra Moutinho, Alexandre Athayde\par}
 \vfill
-{\itshape Draft. Chapter~\ref{ch:bench} states a protocol whose measured
-columns are not yet filled.\par}
+{\small Independent work by a student of Instituto Superior T\'ecnico,\\
+with no academic affiliation or official advisors.\\
+The trajectory inputs (flight load, mass, cruise speed and maneuver\\
+envelope) are from the companion study by Jo\~ao Abecasis~\cite{abecasis2026}.\par}
 \vspace{2cm}
 \end{titlepage}
 
