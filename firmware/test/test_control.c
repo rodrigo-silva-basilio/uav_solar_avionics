@@ -1,19 +1,13 @@
 /**
  * @file test_control.c
- * @brief Host tests for the control law. Build and run on the PC.
+ * @brief Host tests for the control law.
  *
- * What can be checked without a plant, and what cannot. The loop is a
- * difference equation, so its sign and gain are exactly checkable here
- * against the values the frequency-domain model produced. Anything requiring
- * the converter to respond to the duty it was given is not: regulation,
- * settling and cold start belong to the hardware-in-the-loop matrix.
+ * Sign, gain, limits and the notch can be checked without a plant.
+ * Regulation, settling and cold start need one and are covered by the HITL.
  *
- * One subtlety governs how these are written. The returned duty is clamped
- * below by V_bus/V_pv, and from a zeroed integrator that limit binds for the
- * first several hundred cycles, so the pin says d_min no matter what the loop
- * is doing. The loop is therefore observed through integ_cv. That is not only
- * a testing artefact: it means a real cold start runs at the lower limit
- * until the integrator climbs past V_bus/V_pv.
+ * The returned duty is clamped below by V_bus/V_pv. From a zeroed
+ * integrator that limit binds for the first few hundred cycles, hence most
+ * checks look at integ_cv.
  *
  *     cc -std=c11 -Iinclude test/test_control.c src/control.c -lm -o /tmp/t
  */
@@ -38,9 +32,8 @@ static hal_meas_t nominal(void)
     return m;
 }
 
-/* The plant gain is negative, so panel voltage below the reference must lower
- * duty. Reversing this drives the operating point to open circuit within
- * milliseconds while presenting as a hardware fault. */
+/* The plant gain is negative: panel voltage below the reference must lower
+ * the duty. Started from a mid value so that the zero floor does not hide it. */
 static void test_sign(void)
 {
     control_state_t s;
@@ -48,16 +41,16 @@ static void test_sign(void)
 
     printf("sign convention\n");
     control_init(&s);
+    s.integ_cv = 0.5f;
     control_step(&s, &m, 50.0f, I_LIMIT_A);
-    check(s.integ_cv < 0.0f, "panel below reference lowers duty");
+    check(s.integ_cv < 0.5f, "panel below reference lowers duty");
 
     control_init(&s);
     control_step(&s, &m, 46.0f, I_LIMIT_A);
     check(s.integ_cv > 0.0f, "panel above reference raises duty");
 }
 
-/* The discrete gain must equal what the frequency-domain model placed at a
- * 100 Hz crossover, or the phase margins computed there do not apply. */
+/* Must match the gain the loop model placed at a 100 Hz crossover. */
 static void test_gain(void)
 {
     control_state_t s;
@@ -71,8 +64,6 @@ static void test_gain(void)
           "matches KI_CV times the control period");
 }
 
-/* Below V_bus/V_pv the inductor current reverses and the unidirectional
- * shunts read zero, so the limit is computed live rather than fixed. */
 static void test_d_min_tracks_measurements(void)
 {
     control_state_t s;
@@ -94,8 +85,8 @@ static void test_d_min_tracks_measurements(void)
     check(s.d_min >= 0.0f && s.d_min <= D_MAX, "stays bounded at zero volts");
 }
 
-/* Only that the current loop wins the selector. Whether it regulates to the
- * limit needs a plant that responds, which is the HITL's job. */
+/* Checks only that the current loop wins the selector. Regulation to the
+ * limit needs a plant and is checked in the HITL. */
 static void test_selector_prefers_lower_duty(void)
 {
     control_state_t s;
@@ -118,9 +109,41 @@ static void test_selector_prefers_lower_duty(void)
     check(s.duty < cv_only, "and asks for less duty than the voltage loop");
 }
 
-/* The zero pair is lightly damped, so the null is only about 21 Hz wide.
- * Bilinear discretisation without prewarping shifts it near 1080 Hz, which
- * misses entirely while still costing cycles every period. */
+/* A reference held above the panel voltage, as when the tracker is seeded
+ * above Voc, must not wind the integrator down without bound. */
+static void test_no_windup_below(void)
+{
+    control_state_t s;
+    hal_meas_t m = nominal();
+
+    printf("anti-windup\n");
+    control_init(&s);
+    for (int i = 0; i < 100000; i++) {
+        control_step(&s, &m, 60.0f, I_LIMIT_A);
+    }
+    check(s.integ_cv >= 0.0f, "voltage integrator floored at zero");
+
+    m.i_out = 20.0f;
+    for (int i = 0; i < 100000; i++) {
+        control_step(&s, &m, 40.0f, 0.0f);
+    }
+    check(s.integ_cc >= 0.0f, "current integrator floored at zero");
+
+    m = nominal();
+    control_init(&s);
+    for (int i = 0; i < 100000; i++) {
+        control_step(&s, &m, 60.0f, I_LIMIT_A);
+    }
+    int cycles = 0;
+    while (s.integ_cv < s.d_min && cycles < 100000) {
+        control_step(&s, &m, 46.0f, I_LIMIT_A);
+        cycles++;
+    }
+    check(cycles < 1000, "recovers in under 1000 cycles once v_ref drops");
+}
+
+/* With a lightly damped zero pair the null is only about 21 Hz wide, and an
+ * unwarped design (null near 1005 Hz) would miss it. */
 static void test_notch_lands_on_target(void)
 {
     notch_coeffs_t c = control_notch_coeffs(NOTCH_F0_HZ, NOTCH_ZETA_Z,
@@ -147,6 +170,7 @@ int main(void)
     test_gain();
     test_d_min_tracks_measurements();
     test_selector_prefers_lower_duty();
+    test_no_windup_below();
     test_notch_lands_on_target();
 
     printf("\n%s\n", failures ? "FAILURES PRESENT" : "all checks passed");
