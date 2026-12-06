@@ -1,5 +1,11 @@
 \begin{thebibliography}{10}
 
+\bibitem{abecasis2026}
+J.~a. Abecasis and R.~Bas\'{i}lio, ``Feasibility study of a persistent-flight
+  solar {UAV} for wildfire surveillance in {Portugal}: Trajectory optimization
+  engine and fleet sizing,'' tech. rep., Instituto Superior T\'{e}cnico
+  (independent work), Dec. 2026.
+
 \bibitem{oettershagen2017}
 P.~Oettershagen, A.~Melzer, T.~Mantel, K.~Rudin, T.~Stastny, B.~Wawrzacz,
   T.~Hinzmann, S.~Leutenegger, K.~Alexis, and R.~Siegwart, ``Design of small
@@ -17,14 +23,20 @@ P.~Oettershagen, ``High-fidelity solar power income modeling for solar-electric
 A.~Noth, {\em Design of solar powered airplanes for continuous flight}.
 \newblock PhD thesis, ETH Zurich, 2008.
 
-\bibitem{hohm2003}
-D.~P. Hohm and M.~E. Ropp, ``Comparative study of maximum power point tracking
-  algorithms,'' {\em Progress in Photovoltaics: Research and Applications},
-  vol.~11, no.~1, pp.~47--62, 2003.
+\bibitem{parada2016}
+L.~Parada, ``Conceptual and preliminary design of a long endurance electric
+  {UAV},'' Master's thesis, Instituto Superior T\'ecnico, Lisbon, 2016.
+
+\bibitem{ishaque2014}
+K.~Ishaque, Z.~Salam, and G.~Lauss, ``The performance of perturb and observe
+  and incremental conductance maximum power point tracking method under dynamic
+  weather conditions,'' {\em Applied Energy}, vol.~119, pp.~228--236, 2014.
 
 \bibitem{martinezlopez2022}
-J.~Martinez-Lopez {\em et~al.} {\em Energies}, vol.~15, no.~20, p.~7562, 2022.
-\newblock cited from secondary record; details pending confirmation.
+V.~A. {Martinez Lopez}, U.~\v{Z}ind\v{z}i\={u}t\.{e}, H.~Ziar, M.~Zeman, and
+  O.~Isabella, ``Study on the effect of irradiance variability on the
+  efficiency of the perturb-and-observe maximum power point tracking
+  algorithm,'' {\em Energies}, vol.~15, no.~20, p.~7562, 2022.
 
 \bibitem{ishaque2013}
 K.~Ishaque and Z.~Salam, ``A review of maximum power point tracking techniques
@@ -32,8 +44,9 @@ K.~Ishaque and Z.~Salam, ``A review of maximum power point tracking techniques
   Renewable and Sustainable Energy Reviews}, vol.~19, pp.~475--488, 2013.
 
 \bibitem{saloio2023}
-R.~Saloio {\em et~al.}, ``Design and development of a solar-powered {UAV},''
-  {\em Vehicles}, vol.~5, no.~4, pp.~1863--1877, 2023.
+J.~P.~S. Saloio, G.~Cruz, V.~Coelho, J.~P.~N. Torres, and R.~A.~M. Lameirinhas,
+  ``Experimental study to increase the autonomy of a {UAV} by incorporating
+  solar cells,'' {\em Vehicles}, vol.~5, no.~4, pp.~1863--1877, 2023.
 
 \bibitem{athayde2024a}
 A.~Athayde, A.~Moutinho, and J.~R. Azinheira, ``Experimental nonlinear and
@@ -42,22 +55,46 @@ A.~Athayde, A.~Moutinho, and J.~R. Azinheira, ``Experimental nonlinear and
   2024.
 
 \bibitem{athayde2024b}
-A.~Athayde, A.~Moutinho, and J.~R. Azinheira {\em Actuators}, vol.~13, no.~6,
-  p.~225, 2024.
-\newblock cited from secondary record; details pending confirmation.
-
-\bibitem{parada2016}
-T.~Parada, ``Conceptual design of a solar-powered {UAV},'' Master's thesis,
-  Instituto Superior T\'ecnico, Lisbon, 2016.
+A.~Athayde, A.~Moutinho, and J.~R. Azinheira, ``Incremental nonlinear dynamics
+  inversion and incremental backstepping: Experimental attitude control of a
+  tail-sitter {UAV},'' {\em Actuators}, vol.~13, no.~6, p.~225, 2024.
 
 \bibitem{novoa2021}
-N.~Rodr\'iguez, ``Maximum power point tracking for a solar boat,'' Master's
-  thesis, Instituto Superior T\'ecnico, Lisbon, 2021.
-\newblock cited from secondary record; details pending confirmation.
+L.~D. {Novoa Rodriguez}, ``Desenvolvimento de um sistema de maximum power point
+  trackers para o ``{T}\'ecnico {S}olar {B}oat'','' Master's thesis, Instituto
+  Superior T\'ecnico, Lisbon, 2021.
 
 \bibitem{branco2024}
-Branco, ``Photovoltaic cell cooling by microchannels,'' Master's thesis,
-  Instituto Superior T\'ecnico, Lisbon, 2024.
-\newblock cited from secondary record; details pending confirmation.
+M.~V.~S. Branco, ``Solar panels cooling effect applied to {UAVs}: An approach
+  to improve energy performance,'' Master's thesis, Instituto Superior
+  T\'ecnico, Lisbon, 2024.
+
+\bibitem{panasonic_ncr18650b}
+{Panasonic}, ``{NCR18650B} lithium ion rechargeable battery, specifications and
+  characteristics.'' Data sheet.
+\newblock Consulted 29 September 2026.
+
+\bibitem{martin2001}
+N.~Martin and J.~M. Ruiz, ``Calculation of the {PV} modules angular losses
+  under field conditions by means of an analytical model,'' {\em Solar Energy
+  Materials and Solar Cells}, vol.~70, no.~1, pp.~25--38, 2001.
+
+\bibitem{jrc_pvgis_methods}
+{European Commission, Joint Research Centre}, ``{PVGIS} data sources and
+  calculation methods.''
+  \url{https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/getting-started-pvgis/pvgis-data-sources-calculation-methods_en}.
+\newblock Accessed 29 September 2026.
+
+\bibitem{ti_ucc27211}
+{Texas Instruments}, {\em {UCC27211} 120-V Boot, 4-A Peak, High-Frequency
+  High-Side and Low-Side Driver}.
+\newblock Texas Instruments.
+\newblock Data sheet, consulted 25 October 2026.
+
+\bibitem{infineon_isc027}
+{Infineon Technologies}, {\em {ISC027N10NM6} {OptiMOS} 6 Power-Transistor, 100
+  {V}, Final Data Sheet}.
+\newblock Infineon Technologies AG, 2023.
+\newblock Rev. 2.2.
 
 \end{thebibliography}
