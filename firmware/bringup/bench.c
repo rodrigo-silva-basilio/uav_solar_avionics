@@ -11,13 +11,13 @@
  * the duty one step towards the command, and every 1000 periods publish the
  * averages of the last 1000 readings.
  *
- * Open loop only. No control law, no tracker: the bench tests here are
- * calibration, first switching at fixed duty, and the output voltage check
+ * Open loop only, with no control law or tracker. The bench tests here are
+ * calibration, first switching at fixed duty and the output voltage check
  * Vout = D * Vin with no load.
  *
  * Safety, in order of the hazard each one covers:
- *  - Enable is refused unless g_cmd.magic holds BENCH_MAGIC, so a stray
- *    write cannot start switching.
+ *  - Enable is refused unless g_cmd.magic holds BENCH_MAGIC, so that a
+ *    stray write cannot start switching.
  *  - Enable is refused if V_BUS is above 2 V. With the supply on J5 and the
  *    stage switching, the converter runs backwards as a boost and drives
  *    the panel side to V_BUS / D: 24 V at 20 % duty is 120 V on 100 V parts.
@@ -25,10 +25,10 @@
  *    plus margin. A rising V_PV with the supply below that can only be the
  *    reverse boost above.
  *  - Switching stops above 3 A out or 1 A in. The bench supply limit is the
- *    primary protection; this is the second.
- *  - Duty is limited to 60 % and slews at 0.1 % per millisecond, so a
- *    command from 10 % to 50 % takes 0.4 s rather than one period, which
- *    keeps the output LC from ringing to twice the step at no load.
+ *    primary protection and this is the second.
+ *  - Duty is limited to 60 % and slews at 0.1 % per millisecond. A command
+ *    from 10 % to 50 % takes 0.4 s, which keeps the output LC from ringing
+ *    to twice the step at no load.
  *  - The hardware trip (COMP1 into HRTIM fault 4) stays armed throughout.
  *
  * Nucleo or board. Never linked into the flight build.

@@ -4,19 +4,18 @@
  *        Nucleo-G474RE, with no wiring.
  *
  * PA1 carries no signal on the Nucleo and sits near ground, below the 2.2 V
- * threshold, so the comparator output is low. To fire the trip the test
+ * threshold, and the comparator output is low. To fire the trip the test
  * drives PA1 itself as a push-pull output at 3.3 V, above the threshold,
  * which is an overcurrent as far as the comparator can tell, then returns
- * it to analogue mode. An earlier version inverted the comparator with its
- * polarity bit instead. The comparator never went high that way, and the
- * FLT6 flag it reported came from a fault input whose internal source is
- * active at rest.
+ * it to analogue mode. (Inverting the comparator polarity does not work as
+ * a test: the output never goes high, and FLT6 reads as active anyway
+ * because its internal source is active at rest.)
  *
  * Checked:
  *  1. At rest the comparator is low, no fault, and the PWM switches.
  *  2. Which HRTIM fault input COMP1 reaches. All six are enabled with the
- *     internal source for this test only, and the inputs already active at
- *     rest are recorded first and excluded, so only a flag the comparator
+ *     internal source for this test only. The inputs already active at rest
+ *     are recorded first and excluded, so that only a flag the comparator
  *     raised is attributed to it. The HAL arms FLT4 alone.
  *  3. A forced trip stops both outputs, and hal_pwm_enable cannot restart
  *     them while it is active.

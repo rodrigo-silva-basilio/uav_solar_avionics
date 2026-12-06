@@ -2,14 +2,13 @@
  * @file control.h
  * @brief Cascaded voltage and current loops with a minimum selector.
  *
- * The tracker sets a panel voltage reference; the CV loop holds it; the CC
- * loop overrides when the current limit binds. Whichever asks for less duty
- * wins. This differs from the common arrangement where the tracker perturbs
- * duty directly: it costs an inner loop and buys a fast path for irradiance
- * disturbances, which are then rejected by the CV loop rather than waited
- * out by the tracker.
+ * The tracker sets a panel voltage reference, the CV loop holds it, and the
+ * CC loop takes over when the current limit binds: whichever asks for less
+ * duty wins. Compared with a tracker that perturbs the duty directly, this
+ * costs an extra loop but lets the CV loop reject irradiance steps without
+ * waiting for the tracker.
  *
- * Runs every CONTROL_PERIOD_S, driven by hal_wait_tick.
+ * Runs every CONTROL_PERIOD_S.
  */
 #ifndef CONTROL_H
 #define CONTROL_H
@@ -18,50 +17,33 @@
 
 #include "hal.h"
 
-/** Loop state. Owned by the caller so it can be inspected and logged. */
 typedef struct {
     float integ_cv;      /**< CV integrator, in duty */
     float integ_cc;      /**< CC integrator, in duty */
-    float notch_x1;      /**< Notch delay line, direct form II transposed */
+    float notch_x1;      /**< Notch state, direct form II transposed */
     float notch_x2;
     float duty;          /**< Last applied duty, after all limits */
-    float d_min;         /**< Live lower limit, for logging */
-    bool  cc_active;     /**< Whether the current loop won the selector */
+    float d_min;         /**< Lower duty limit used in the last step */
+    bool  cc_active;     /**< Current loop won the selector */
 } control_state_t;
 
-/**
- * @brief Reset the loops to a cold start.
- *
- * Integrators to zero, not to some estimate of the operating point. The cold
- * start is a tested case rather than an edge case, so it starts from the same
- * place every time.
- */
+/** Reset both loops to zero. Every cold start begins from the same state. */
 void control_init(control_state_t *s);
 
 /**
- * @brief One control cycle: measurements and a reference in, duty out.
+ * @brief One control cycle.
  *
  * @param s        Loop state, updated in place.
  * @param m        Measurements from one conversion.
  * @param v_pv_ref Panel voltage reference from the tracker [V].
- * @param i_limit  Current limit [A], derated by the supervisor when hot.
- * @return         Duty applied, in [0, 1].
- *
- * The caller writes this to the HAL; the function does not, so it stays
- * testable without a HAL present.
+ * @param i_limit  Current limit after thermal derating [A].
+ * @return         Duty to apply, in [0, 1]. The caller writes it to the HAL.
  */
 float control_step(control_state_t *s, const hal_meas_t *m,
                    float v_pv_ref, float i_limit);
 
-/**
- * @brief Notch coefficients, computed once at startup.
- *
- * Exposed only so a host test can sweep the discrete filter and confirm the
- * null lands where it should. Bilinear discretisation without frequency
- * prewarping moves it by about 4 per cent, which sounds harmless until you
- * note the notch is only around 21 Hz wide: it would miss entirely, cost
- * cycles every period, and attenuate nothing.
- */
+/** Notch biquad coefficients. Public so the host test can check where the
+ *  null lands. */
 typedef struct {
     float b0, b1, b2, a1, a2;
 } notch_coeffs_t;

@@ -2,10 +2,9 @@
  * @file test_supervisor.c
  * @brief Host tests for the supervisory state machine.
  *
- * The whole module is testable here, which is why it takes no HAL calls and
- * measures no time. Intervals are invocation counts, so a five second hold
- * is fifty calls rather than a five second wait, and a test suite that has to
- * sleep is a test suite nobody runs.
+ * The module takes no HAL calls and measures no time, which makes all of it
+ * testable here. Intervals are invocation counts: a five second hold is
+ * fifty calls, and the tests never sleep.
  *
  *     cc -std=c11 -Iinclude test/test_supervisor.c src/supervisor.c -o /tmp/t
  */
@@ -65,7 +64,7 @@ static void test_starts_stopped_and_needs_a_panel(void)
 }
 
 /* The auxiliary rail has to be up before the gate drivers are asked to do
- * anything, so PGOOD gates the start rather than merely being reported. */
+ * anything. PGOOD therefore holds off the start. */
 static void test_waits_for_the_auxiliary_supply(void)
 {
     supervisor_state_t s;
@@ -80,9 +79,9 @@ static void test_waits_for_the_auxiliary_supply(void)
     check(s.phase == SUP_RUNNING, "starts when PGOOD asserts");
 }
 
-/* At night the body diode of Q1 holds VIN near 23 V, above the 18 V UVLO, so
- * low voltage alone would also fire on heavy cloud. Both conditions must hold
- * and must persist. */
+/* At night the body diode of Q1 holds VIN near 23 V, above the 18 V UVLO,
+ * and low voltage alone would also fire on heavy cloud. Both conditions must
+ * hold and persist. */
 static void test_panel_detection_needs_both_conditions(void)
 {
     supervisor_state_t s;
@@ -128,8 +127,8 @@ static void test_fault_recovers_then_latches(void)
     run(&s, &day, false, true, 5);
     check(s.phase == SUP_RUNNING, "rearms after the cooldown once clear");
 
-    /* A fault that will not clear is what broken hardware looks like.
-     * Rearming into it forever destroys parts, so the budget is finite. */
+    /* A fault that will not clear means broken hardware. Rearming into it
+     * forever destroys parts, hence the finite budget. */
     supervisor_init(&s);
     run(&s, &day, false, true, 5);
     run(&s, &day, true, true, cooldown * (FAULT_MAX_RETRIES + 2));
@@ -140,8 +139,8 @@ static void test_fault_recovers_then_latches(void)
     check(s.phase != SUP_RUNNING, "does not restart on its own once latched");
 }
 
-/* A trip in the morning should not narrow the margin in the afternoon, so the
- * budget is per episode rather than per lifetime. */
+/* The budget is per episode, so that a trip in the morning does not narrow
+ * the margin in the afternoon. */
 static void test_retry_budget_resets_after_a_clean_run(void)
 {
     supervisor_state_t s;
@@ -162,9 +161,8 @@ static void test_retry_budget_resets_after_a_clean_run(void)
 }
 
 /* The signature of broken hardware: the fault clears during the cooldown,
- * the converter restarts, and it trips again straight away. Each restart
- * reaches RUNNING, which an earlier version took as proof of health and so
- * retried forever at about one hertz. */
+ * the converter restarts, and it trips again straight away. Since each
+ * restart reaches RUNNING, reaching RUNNING must not reset the retry count. */
 static void test_fault_recurring_after_each_restart_latches(void)
 {
     supervisor_state_t s;
@@ -186,7 +184,7 @@ static void test_fault_recurring_after_each_restart_latches(void)
     check(!supervisor_wants_pwm(&s), "and leaves the stage off");
 }
 
-/* Overtemperature is waited out. The inductor cools over minutes, so a
+/* Overtemperature is waited out. Since the inductor cools over minutes, a
  * policy that retried on the fault cooldown would latch within seconds. */
 static void test_overtemperature_waits_to_cool(void)
 {
@@ -236,7 +234,7 @@ static void test_thermal_derating(void)
 }
 
 /* Derating to zero would leave the stage switching with no current for as
- * long as the temperature stayed up, so overtemperature is a fault. */
+ * long as the temperature stayed up. Overtemperature is therefore a fault. */
 static void test_overtemperature_stops_the_stage(void)
 {
     supervisor_state_t s;
@@ -253,8 +251,8 @@ static void test_overtemperature_stops_the_stage(void)
     check(!supervisor_wants_pwm(&s), "and disables the stage");
 }
 
-/* A short reads as 630 degC and an open trace as -95. Neither is a
- * temperature: the limit must stay nominal and the flag must rise. */
+/* A short reads as 630 degC and an open trace as -95. In both cases the
+ * limit must stay nominal and the flag must rise. */
 static void test_broken_sensor_does_not_fault(void)
 {
     supervisor_state_t s;

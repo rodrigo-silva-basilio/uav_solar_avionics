@@ -6,9 +6,9 @@
  * Three things are checked, each against a number that does not come from
  * the code under test:
  *
- *  1. Cadence. hal_wait_tick returns on each end of sequence. A thousand of
- *     them must take exactly 100 ms, 17 000 000 TIM5 ticks, since both
- *     timers share one clock; and none may overrun.
+ *  1. Cadence. hal_wait_tick returns on each end of sequence. Since both
+ *     timers share one clock, a thousand of them must take exactly 100 ms
+ *     (17 000 000 TIM5 ticks), with no overrun.
  *
  *  2. Trigger position. At the end of the first sampling phase the HRTIM
  *     counter must sit a fixed, small distance past compare 3 (the midpoint
@@ -20,13 +20,12 @@
  *
  *  3. Conversion. The internal reference against its factory calibration,
  *     measured at 3.0 V. The ratio gives VDDA, which must come out near the
- *     Nucleo's 3.3 V: this checks clock, calibration and 12-bit scaling in
- *     one number. It reprograms ADC1, so it runs last and once.
+ *     Nucleo's 3.3 V. This one number checks clock, calibration and 12-bit
+ *     scaling. Since it reprograms ADC1, it runs last and once.
  *
  * Not checked: the pin to channel mapping, which needs a known level on each
  * input and is test 1.7 on the board. On the Nucleo PA2 and PA3 also carry
- * the virtual COM port, so their readings below are the UART lines, not
- * analogue signals.
+ * the virtual COM port, and their readings below are the UART lines.
  *
  * Results on the ST-LINK virtual COM port (LPUART1, 115200 8N1), printed
  * every two seconds after the single run.
@@ -135,7 +134,7 @@ static uint32_t r_vref_raw, r_vref_cal, r_vdda_mv;
 static bool     r_vref_ok;
 
 /* 1. Cadence. The first wait may find EOS already set from before the
- * test, so it is spent and the overrun counter reset after it. */
+ * test. It is therefore spent, and the overrun counter reset after it. */
 static void test_cadence(void)
 {
     if (!wait_isr(ADC_ISR_EOS)) {
@@ -308,7 +307,7 @@ int main(void)
             && (shift <= 700) && (shift >= -700)
             && (r_cmp3[0] == 8160u) && (r_cmp3[1] == 13600u);
 
-    /* hal_wait_tick never returns if the trigger is dead, so it is only
+    /* Since hal_wait_tick never returns if the trigger is dead, it is only
      * called once the cadence test has seen the ADC convert. */
     if (r_cadence_ran) {
         hal_wait_tick();

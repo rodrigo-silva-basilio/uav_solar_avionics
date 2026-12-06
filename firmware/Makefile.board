@@ -1,15 +1,15 @@
 # Board target. The host build lives in Makefile and is untouched by this one.
 #
-# CMSIS only, no ST HAL or LL: hal.h is already the abstraction layer, and a
-# second one over it would duplicate the boundary this project defines.
+# CMSIS only, with no ST HAL or LL. hal.h is already the abstraction layer,
+# and a second one would duplicate it.
 
 TARGET  = pdu
 BUILD   = build
 V       = vendor
 
-# Two parts. The Nucleo-G474RE carries bring-up steps 4 to 8; the board runs
-# a G474CBT6 in LQFP48. They differ in flash size only, but a memory map that
-# describes the wrong part is not something a linker can warn about.
+# Two parts. The Nucleo-G474RE carries bring-up steps 4 to 8, and the board
+# runs a G474CBT6 in LQFP48. They differ in flash size only, but the linker
+# cannot warn about a memory map that describes the wrong part.
 MCU    ?= nucleo
 ifeq ($(MCU),nucleo)
   LDSCRIPT = $(V)/linker/STM32G474RETX_FLASH.ld
@@ -33,7 +33,7 @@ ASRC = $(V)/startup/startup_stm32g474xx.s
 
 OBJ  = $(addprefix $(BUILD)/,$(notdir $(CSRC:.c=.o))) \
        $(addprefix $(BUILD)/,$(notdir $(ASRC:.s=.o)))
-vpath %.c $(sort $(dir $(CSRC)))
+vpath %.c $(sort $(dir $(CSRC))) bringup
 vpath %.s $(sort $(dir $(ASRC)))
 
 all: $(BUILD)/$(TARGET).elf
@@ -59,12 +59,29 @@ clean:
 $(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
 	arm-none-eabi-objcopy -O binary $< $@
 
-# The reset configuration for this target defaults to none, so OpenOCD never
-# uses NRST and a target running at 170 MHz looks dead. Found 15 August 2026.
-flash: $(BUILD)/$(TARGET).elf
-	openocd -f interface/stlink.cfg -f target/stm32g4x.cfg \
-	  -c "reset_config srst_only srst_nogate connect_assert_srst" \
-	  -c "adapter speed 480" \
-	  -c "program $< verify reset exit"
+# Bring-up programs replace main.c and the control code with one test:
+#   make -f Makefile.board bringup PROG=bringup_trip
+#   make -f Makefile.board flash-bringup PROG=bringup_trip
+PROG ?= bringup_hrtim
+BRINGUP_OBJ = $(BUILD)/$(PROG).o $(BUILD)/hal_board.o \
+              $(BUILD)/system_stm32g4xx.o $(BUILD)/startup_stm32g474xx.o
 
-.PHONY: flash
+bringup: $(BUILD)/$(PROG).elf
+
+$(BUILD)/$(PROG).elf: $(BRINGUP_OBJ)
+	arm-none-eabi-gcc $(BRINGUP_OBJ) $(LDFLAGS:$(TARGET).map=$(PROG).map) -o $@
+	arm-none-eabi-size $@
+
+# OpenOCD defaults to reset_config none for this target and never uses NRST.
+# A part already running at 170 MHz then cannot be caught.
+OPENOCD = openocd -f interface/stlink.cfg -f target/stm32g4x.cfg \
+	  -c "reset_config srst_only srst_nogate connect_assert_srst" \
+	  -c "adapter speed 480"
+
+flash: $(BUILD)/$(TARGET).elf
+	$(OPENOCD) -c "program $< verify reset exit"
+
+flash-bringup: $(BUILD)/$(PROG).elf
+	$(OPENOCD) -c "program $< verify reset exit"
+
+.PHONY: bringup flash flash-bringup

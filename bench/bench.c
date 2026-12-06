@@ -2,44 +2,25 @@
  * @file bench.c
  * @brief Cycle budget for control_step, measured on the part it will run on.
  *
- * The question is narrow and worth stating precisely: does one call to
- * control_step fit inside the 100 us control period at 170 MHz, and by how
- * much.
+ * Does one call to control_step fit in the 100 us control period at
+ * 170 MHz, and with how much margin?
  *
- * What is measured
- *   control_step exactly as compiled for the converter, from
- *   firmware/src/control.c, with no reimplementation and no stubs. It calls
- *   nothing from the HAL, which is what makes an isolated measurement honest.
+ * Measured: control_step as compiled from firmware/src/control.c, with no
+ * stubs (it calls nothing from the HAL).
  *
- * What is not measured
- *   The ADC conversion, the write to the timer, interrupt entry and exit,
- *   and register save and restore. The real interrupt is longer than this
- *   number, and the decision rule in read_results.py accounts for that.
+ * Not measured: ADC conversion, the timer write, interrupt entry and exit.
+ * read_results.py allows for these when it judges the result.
  *
- * Conditions, all of which change the answer
- *   170 MHz from HSI16 through the PLL, boost mode as RM0440 requires above
- *   150 MHz, flash at four wait states with prefetch and both caches on.
- *   That is the production configuration; measuring at 16 MHz would give a
- *   smaller number that means nothing.
+ * Conditions: 170 MHz from HSI16 through the PLL, boost mode, four flash wait
+ * states with prefetch and both caches on, as in the real firmware.
  *
- * Three things here exist because of how the first version behaved, and they
- * are not incidental.
- *
- *   A two second pause before the clock is touched. The first version
- *   reached 170 MHz within microseconds of reset and stayed there, which
- *   left no window for a debugger to attach: recovering it needed connect
- *   under reset with SRST asserted, and until that was found the part looked
- *   bricked. A program that can only be reached by a recovery procedure is
- *   badly built, whatever the recovery procedure is.
- *
- *   A return to HSI16 once the measurement is stored. The cycle counts are
- *   taken at 170 MHz, which is the point, and by the time the clock drops
- *   they are already in RAM. Ending slow costs the result nothing and makes
- *   reconnecting ordinary.
- *
- *   A stage marker written before every wait loop. If the part hangs, the
- *   marker says which loop, rather than leaving a program counter to be
- *   interpreted.
+ * Practical details:
+ *   - A 2 s pause before the clock is raised, so that a debugger can attach
+ *     without connect-under-reset.
+ *   - The clock drops back to HSI16 once the results are in RAM, which makes
+ *     reconnecting easy.
+ *   - A stage marker is written before every wait loop, so that a hang can
+ *     be located from the marker alone.
  */
 #include <stdint.h>
 
@@ -48,8 +29,8 @@
 #include "params.h"
 
 /* ------------------------------------------------------------------ */
-/* Registers, declared here so everything this program touches is
- * visible in one file rather than spread across vendor headers.      */
+/* Registers, declared here so that everything this program touches
+ * is visible in one file.                                            */
 /* ------------------------------------------------------------------ */
 #define REG(a) (*(volatile uint32_t *)(a))
 
@@ -117,8 +98,8 @@ static void clock_up(void)
     while ((FLASH_ACR & 7u) != 4u) { }
     g_stage = STAGE_FLASH;
 
-    /* HSI16 rather than the ST-LINK's MCO: the solder bridges that route it
-     * vary between board revisions, and cycle counting does not care about
+    /* HSI16 is used because the solder bridges that route the ST-LINK's MCO
+     * vary between board revisions, and cycle counting does not depend on
      * clock accuracy. Only the wait states depend on frequency. */
     RCC_CR |= (1u << 8);
     while (!(RCC_CR & (1u << 10))) { }
@@ -171,23 +152,20 @@ int main(void)
 {
     g_stage = STAGE_START;
 
-    /* DBGMCU clock. target/stm32g4x.cfg writes DBGMCU_CR on every reset to
-     * keep debug alive in the low power modes, and that write fails if the
-     * peripheral is unclocked. The failure does not present as anything to
-     * do with debug configuration: OpenOCD loses the target and retries for
-     * a minute with "jtag status contains invalid mode value", which reads
-     * like a dead part. One line, and it was worth an evening. */
+    /* DBGMCU clock. target/stm32g4x.cfg writes DBGMCU_CR on every reset,
+     * and with the peripheral unclocked OpenOCD loses the target with
+     * "jtag status contains invalid mode value". */
     RCC_APB1ENR1 |= (1u << 22);
 
     /* CP10 and CP11 full access. Without this a hard-float build faults on
-     * the first VFP instruction, so reaching the results at all is part of
-     * the evidence that the FPU is in use. */
+     * the first VFP instruction. Reaching the results at all is therefore
+     * part of the evidence that the FPU is in use. */
     SCB_CPACR |= (0xFu << 20);
     __asm volatile ("dsb; isb");
     g_fpu_enabled = (SCB_CPACR >> 20) & 0xFu;
 
-    /* About two seconds at the 16 MHz reset clock. This is the window a
-     * debugger needs, and it costs nothing but patience. */
+    /* About two seconds at the 16 MHz reset clock, the window a debugger
+     * needs to attach. */
     spin(2000000u);
     g_stage = STAGE_WAITED;
 
@@ -204,8 +182,8 @@ int main(void)
      * control_step depends on the values only through short branches: the
      * minimum selector, the two clamps, the two anti-windup caps and the
      * guard on the division by v_pv. None of them calls anything or loops,
-     * so the spread between paths is a handful of cycles; the division, the
-     * most expensive single operation, is on this path. */
+     * which limits the spread between paths to a handful of cycles. The
+     * division, the most expensive single operation, is on this path. */
     hal_meas_t m = {
         .v_pv = 48.4f, .i_pv = 5.86f,
         .v_bus = 24.0f, .i_out = 11.4f, .t_ind = 40.0f,
@@ -213,8 +191,8 @@ int main(void)
     const float v_ref = 48.4f;
     const float i_limit = 14.0f;
 
-    /* Cost of reading the counter twice, subtracted from every sample so the
-     * result is the function and not the instrumentation. */
+    /* Cost of reading the counter twice, subtracted from every sample to
+     * leave the cost of the function alone. */
     uint32_t t0 = DWT_CYCCNT;
     uint32_t t1 = DWT_CYCCNT;
     g_overhead = t1 - t0;
@@ -228,8 +206,8 @@ int main(void)
     }
 
     /* The first call runs with a cold instruction cache and is reported on
-     * its own. For a budget the number that matters is the worst case: the
-     * interrupt has to fit every period, not on average. */
+     * its own. The budget is judged on the worst case, since the interrupt
+     * has to fit in every period. */
     g_cycles_first = g_samples[0];
 
     uint32_t sorted[N_RUNS];

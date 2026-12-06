@@ -1,57 +1,36 @@
 /**
  * @file hal_board.c
- * @brief The HAL against the STM32G474 peripherals.
+ * @brief HAL for the STM32G474 (CMSIS registers, no ST HAL).
  *
- * Started as stubs, written before any peripheral so that the cross build,
- * the linker script and the startup file were proven against the real
- * sources before a single register was touched: this file has no host test
- * and no output to diff, so outside the bench the compiler is the only
- * verification available.
+ * Init order: clocks and GPIO, TIM2, COMP1/DAC3 overcurrent trip, HRTIM,
+ * then the ADC, whose trigger comes from the HRTIM.
  *
- * Filled in by layer, each layer compiling before the next is written:
- * clocks and GPIO, HRTIM, ADC, then COMP and DAC (layer numbers 1, 3, 2,
- * 4 are historical). The HRTIM comes before
- * the ADC because the ADC trigger is an HRTIM compare: an ADC layer written
- * first would have to run on a software trigger, which works, survives
- * review, and puts random ripple error on every current reading.
- *
- * One requirement carries over from HITL and must not be lost. The HRTIM
- * fault input latches, so hal_fault_clear() has to clear the flag for real,
- * by level and not by edge: clearing while the condition is still present
- * must latch again. Without that the retry policy that HITL exercises does
- * not exist on the board, and the converter latches on the first transient.
+ * Items marked "check at bring-up" depend on reference manual details that
+ * the compiler cannot verify. firmware/bringup/ has a test for each.
  */
 #include "hal.h"
 #include "params.h"
 
 #include "stm32g474xx.h"
 
-/* ---- Layer 1: clocks, GPIO, tick, micros -------------------------------
+/* ---- Clocks, GPIO, TIM2 --------------------------------------------------
  *
- * HSI16 and not HSE: the crystal is DNP on the board, so the internal
- * oscillator is the only source. Its +-1% is enough for a 100 kHz switching
- * period, for the UART, and for the P&O period, none of which are absolute
- * frequency references.
- *
- * HSI16 / 4 * 85 / 2 = 170 MHz. Above 150 MHz the G4 requires boost mode in
- * PWR_CR5 and four flash wait states, and both must be set before the clock
- * is switched, not after: a core running at 170 MHz against a flash still
- * configured for 26 MHz does not fault, it fetches garbage.
+ * HSI16, since the crystal is not fitted. HSI16 / 4 * 85 / 2 = 170 MHz.
+ * Above 150 MHz the G4 needs boost mode and four flash wait states, both set
+ * before switching the clock.
  */
 #define SYSCLK_HZ   170000000UL
 
 static void clock_init(void)
 {
-    /* Flash latency first, while still on HSI16 at 16 MHz. */
     FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY)
                | FLASH_ACR_LATENCY_4WS
                | FLASH_ACR_PRFTEN | FLASH_ACR_ICEN | FLASH_ACR_DCEN;
     while ((FLASH->ACR & FLASH_ACR_LATENCY) != FLASH_ACR_LATENCY_4WS) { }
 
-    /* Boost mode. Required above 150 MHz. */
     RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
     (void)RCC->APB1ENR1;
-    PWR->CR5 &= ~PWR_CR5_R1MODE;
+    PWR->CR5 &= ~PWR_CR5_R1MODE;            /* boost mode */
 
     RCC->CR |= RCC_CR_HSION;
     while (!(RCC->CR & RCC_CR_HSIRDY)) { }
@@ -59,7 +38,6 @@ static void clock_init(void)
     RCC->CR &= ~RCC_CR_PLLON;
     while (RCC->CR & RCC_CR_PLLRDY) { }
 
-    /* M = 4, N = 85, R = 2: 16 / 4 * 85 / 2 = 170 MHz. */
     RCC->PLLCFGR = RCC_PLLCFGR_PLLSRC_HSI
                  | (3UL << RCC_PLLCFGR_PLLM_Pos)     /* M = 4  */
                  | (85UL << RCC_PLLCFGR_PLLN_Pos)
@@ -69,32 +47,20 @@ static void clock_init(void)
     RCC->CR |= RCC_CR_PLLON;
     while (!(RCC->CR & RCC_CR_PLLRDY)) { }
 
-    /* RM0440 requires the jump to a system clock above 80 MHz to pass
-     * through an intermediate step with the AHB prescaler at 2, held for at
-     * least 1 us, to limit the current step on the regulator. ST's own
-     * HAL_RCC_ClockConfig does the same. VERIFY AT BRING-UP against the
-     * reference manual revision in use. */
+    /* RM0440: going above 80 MHz, pass through AHB/2 for at least 1 us. */
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE) | RCC_CFGR_HPRE_DIV2;
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;
     while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) { }
 
-    /* At 85 MHz HCLK a microsecond is 85 cycles; 200 iterations of a
-     * volatile loop is several times that on any optimisation level. */
-    for (volatile uint32_t i = 0; i < 200u; i++) { }
+    for (volatile uint32_t i = 0; i < 200u; i++) { }   /* > 1 us at 85 MHz */
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE) | RCC_CFGR_HPRE_DIV1;
 
     SystemCoreClock = SYSCLK_HZ;
 }
 
-/* Pin map, guia_placa_v5 H.3. Only the layer-1 pins are touched here; the
- * analogue inputs, the HRTIM outputs and the fault input belong to later
- * layers and are deliberately left alone.
- *
- * PA11 and PA12 are also USB_DM and USB_DP, and on the LQFP48 the SYSCFG
- * pin remap decides whether they appear on pins 11/12 or 9/10. The reset
- * default is taken here. VERIFY AT BRING-UP: if the heartbeat LED does not
- * light, this remap is the first thing to check, not the LED.
- */
+/* PA11/PA12 double as USB on the LQFP48 and the SYSCFG remap decides which
+ * physical pins they land on. The reset default is used. Check at bring-up
+ * if the heartbeat LED stays dark. */
 #define LED_HB_PIN    11u
 #define LED_FLT_PIN   12u
 #define PGOOD_PIN     2u
@@ -104,76 +70,49 @@ static void gpio_init(void)
     RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN | RCC_AHB2ENR_GPIOBEN;
     (void)RCC->AHB2ENR;
 
-    /* LEDs: push-pull outputs, low speed. */
     GPIOA->MODER &= ~((3UL << (LED_HB_PIN * 2)) | (3UL << (LED_FLT_PIN * 2)));
     GPIOA->MODER |=  ((1UL << (LED_HB_PIN * 2)) | (1UL << (LED_FLT_PIN * 2)));
     GPIOA->BSRR = (1UL << (LED_HB_PIN + 16)) | (1UL << (LED_FLT_PIN + 16));
 
-    /* PGOOD: input. No pull, because the auxiliary supply drives it both
-     * ways and a pull would mask an open trace as a valid level. */
+    /* PGOOD is driven both ways by the supply. No pull, so that an open
+     * trace is not read as a valid level. */
     GPIOB->MODER &= ~(3UL << (PGOOD_PIN * 2));
     GPIOB->PUPDR &= ~(3UL << (PGOOD_PIN * 2));
 }
 
-/* TIM2 counts microseconds.
- *
- * The control loop used to be paced by TIM6. It is now paced by the end of
- * the ADC sequence (layer 2), which the HRTIM triggers, so the samples the
- * control step uses are never older than the conversion itself. With TIM6
- * the phase between the two timers was arbitrary and the sample age could
- * reach a full control period on top of the transport delay the phase
- * margins were computed with.
- *
- * TIM2 is 32-bit at 1 MHz, so hal_micros wraps every 71.6 minutes as hal.h
- * documents. The DWT cycle counter would have been free, but at 170 MHz it
- * wraps in 25 seconds, which is not the contract this header states.
- *
- * APB1 runs at SYSCLK with no prescaler, so the timer clock is 170 MHz.
- */
+/* TIM2 at 1 MHz for hal_micros (32 bit, wraps every 71.6 min). The control
+ * loop itself is paced by the end of the ADC sequence. */
 static void timers_init(void)
 {
     RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN;
     (void)RCC->APB1ENR1;
 
-    TIM2->PSC = (SYSCLK_HZ / 1000000UL) - 1UL;   /* 1 MHz */
+    TIM2->PSC = (SYSCLK_HZ / 1000000UL) - 1UL;
     TIM2->ARR = 0xFFFFFFFFUL;
     TIM2->EGR = TIM_EGR_UG;
     TIM2->CR1 = TIM_CR1_CEN;
 }
 
-/* ---- Layer 3: HRTIM ------------------------------------------------------
+/* ---- HRTIM ---------------------------------------------------------------
  *
- * Timer A drives the half bridge: CHA1 on PA8 is PWM_H, CHA2 on PA9 is
- * PWM_L, both on AF13. Output 1 is set on the period event and reset on
- * compare 1. Output 2 is not given set and reset sources of its own: with
- * dead time enabled the HRTIM derives it as the complement of output 1, so
- * no software path can ever command both sides on at once.
+ * Timer A drives the half bridge: CHA1 on PA8 (PWM_H), CHA2 on PA9 (PWM_L),
+ * AF13. Output 1 is set on the period and reset on CMP1. Output 2 is the
+ * complement generated by the dead-time unit, which keeps both sides from
+ * being commanded on together.
  *
- * Clock. With CKPSC = 0 the counter runs at 170 MHz x 32 = 5.44 GHz, so one
- * count is 184 ps and 100 kHz is 54 400 counts, inside the 0xFFDF ceiling.
- * The often quoted MPER = 5440 is wrong for every prescaler: the prescalers
- * are powers of two and 5440 would need a 544 MHz clock.
+ * With CKPSC = 0 the counter runs at 170 MHz x 32 = 5.44 GHz (184 ps), and
+ * 100 kHz is 54 400 counts.
  *
- * Dead time. DTPRSC = 3 is intended to make one dead-time step equal to one
- * period of the 170 MHz timer clock, 5.88 ns, so 100 ns is 17 steps. The
- * prescaler semantics are taken from the ST HAL encoding (0 = x8, 3 = x1)
- * and are exactly the kind of fact this file cannot verify by compiling:
- * a wrong prescaler gives 12.5 ns of dead time and destroys the bridge on
- * the first switching edge. It is therefore measured, never assumed: by
- * loopback capture on the Nucleo (bringup/bringup_hrtim.c), and on the
- * board against the Vgs of Q2 at the GATE_L windows before any power stage
- * voltage is applied.
+ * Dead time: DTPRSC = 3 gives one step per 170 MHz period (5.88 ns), and
+ * 100 ns is 17 steps. Since a wrong prescaler would give 12.5 ns, this is
+ * checked by loopback capture (bringup/bringup_hrtim.c) and on Q2's gate
+ * before the power stage is energised.
  *
- * Preload. PER and CMP1 are preloaded and transfer on the counter roll-over,
- * so a duty written mid-period takes effect at the start of the next one
- * and a period can never see half of an update.
+ * PER and CMP1 are preloaded and update on roll-over. A duty written
+ * mid-period applies from the next period.
  *
- * Order matters. The DLL must be calibrated before the high-resolution
- * counter runs, and OUTxR is configured while the counter is stopped. The
- * pins are switched to the alternate function last, with both outputs
- * disabled, so they leave reset high impedance (held low by the driver
- * pull-downs R11 and R13 on the board) and go straight to the idle low
- * level, never through an undefined state.
+ * The pins are switched to the HRTIM last, with outputs disabled. The gate
+ * driver pull-downs (R11, R13) hold them low until then.
  */
 #define HRTIM_MUL       32ULL
 #define HRTIM_PER       ((uint32_t)(((uint64_t)SYSCLK_HZ * HRTIM_MUL) \
@@ -181,18 +120,15 @@ static void timers_init(void)
 _Static_assert(HRTIM_PER == 54400u, "HRTIM period must be 54400 at 100 kHz");
 _Static_assert(HRTIM_PER <= 0xFFDFu, "HRTIM period above the 0xFFDF ceiling");
 
-/* RM0440: with CKPSC = 0 a compare value below 0x60 is not honoured. The
- * same margin is kept below the period. VERIFY against the reference
- * manual revision in use. */
+/* RM0440: with CKPSC = 0, compare values below 0x60 are not honoured. The
+ * same margin is kept below the period. */
 #define HRTIM_CMP_MIN   0x60u
 #define HRTIM_CMP_MAX   (HRTIM_PER - HRTIM_CMP_MIN)
 
 #define HRTIM_DTPRSC    3u
 #define HRTIM_DT_MAX    511u          /* DTR and DTF are 9-bit fields */
 
-/* Five switching periods. The bootstrap time constant is tens of
- * nanoseconds, so this is generous by orders of magnitude, as hal.h says. */
-#define PRECHARGE_US    50u
+#define PRECHARGE_US    50u           /* five switching periods */
 
 #define PWM_H_PIN       8u
 #define PWM_L_PIN       9u
@@ -200,10 +136,8 @@ _Static_assert(HRTIM_PER <= 0xFFDFu, "HRTIM period above the 0xFFDF ceiling");
 
 #define TIMA            (HRTIM1->sTimerxRegs[0])
 
-/* Fault input digital filter: 3 is fHRTIM with N = 8, about 47 ns. Enough
- * to reject a single-cycle glitch, short against the sub-microsecond trip
- * the protection design assumes. Tune on the bench if switching noise
- * trips it. */
+/* Fault input filter 3 = fHRTIM, N = 8, about 47 ns. Raise it on the bench
+ * if switching noise causes false trips. */
 #define HRTIM_FLT_FILTER 3u
 
 /* Switching periods per control period. */
@@ -214,17 +148,14 @@ static void hrtim_init(void)
     RCC->APB2ENR |= RCC_APB2ENR_HRTIM1EN;
     (void)RCC->APB2ENR;
 
-    /* DLL calibration, then periodic recalibration to track temperature. */
+    /* DLL calibration, with periodic recalibration enabled. */
     HRTIM1->sCommonRegs.DLLCR = HRTIM_DLLCR_CAL | HRTIM_DLLCR_CALEN;
     while (!(HRTIM1->sCommonRegs.ISR & HRTIM_ISR_DLLRDY)) { }
 
-    /* Continuous mode, preload on, update on roll-over, CKPSC = 0. */
     TIMA.TIMxCR = HRTIM_TIMCR_CONT | HRTIM_TIMCR_PREEN | HRTIM_TIMCR_TRSTU;
     TIMA.PERxR = HRTIM_PER;
     TIMA.CMP1xR = HRTIM_CMP_MIN;
 
-    /* Same dead time on both edges. Computed rather than written as 17 so
-     * that a change of DEAD_TIME_S in params.h cannot leave this behind. */
     uint32_t dt = (uint32_t)(DEAD_TIME_S * (float)SYSCLK_HZ + 0.5f);
     if (dt > HRTIM_DT_MAX) {
         dt = HRTIM_DT_MAX;
@@ -233,34 +164,28 @@ static void hrtim_init(void)
               | (dt << HRTIM_DTR_DTR_Pos)
               | (dt << HRTIM_DTR_DTF_Pos);
 
-    /* Dead time on, positive polarity, idle low. Fault state set to
-     * inactive now, while the counter is stopped, so that layer 4 only has
-     * to route the comparator to the fault input. */
+    /* Dead time on, idle low, both outputs inactive on fault. */
     TIMA.OUTxR = HRTIM_OUTR_DTEN | HRTIM_OUTR_FAULT1_1 | HRTIM_OUTR_FAULT2_1;
 
     TIMA.SETx1R = HRTIM_SET1R_PER;
     TIMA.RSTx1R = HRTIM_RST1R_CMP1;
 
-    /* ADC trigger 1 on timer A compare 3, kept at half of compare 1 by
-     * hal_write_duty: the midpoint of the on-time, where the inductor
-     * current equals its average. Postscaled so that one switching period
-     * in HRTIM_ADC_DIV starts a conversion, which makes the control rate
-     * exactly F_SW_HZ / HRTIM_ADC_DIV. The counter runs whether or not the
-     * outputs are enabled, so the control loop keeps its cadence with the
-     * stage off. */
+    /* ADC trigger 1 on CMP3, which hal_write_duty keeps at CMP1/2 (middle of
+     * the on-time). Postscaled to one trigger every HRTIM_ADC_DIV periods,
+     * which sets the control rate. Since the counter runs with the outputs
+     * off, the loop keeps its cadence while the stage is stopped. */
     TIMA.CMP3xR = HRTIM_CMP_MIN;
     HRTIM1->sCommonRegs.ADC1R = HRTIM_ADC1R_AD1TAC3;
     HRTIM1->sCommonRegs.ADCPS1 = (HRTIM_ADC_DIV - 1u) << HRTIM_ADCPS1_AD1PSC_Pos;
 
-    /* Fault 4 from COMP1 (layer 4), active high, internal source, short
-     * digital filter. Enabled for timer A before the counter starts. */
+    /* Fault 4 from COMP1, active high, internal source. */
     HRTIM1->sCommonRegs.FLTINR1 = HRTIM_FLTINR1_FLT4E | HRTIM_FLTINR1_FLT4P
                                 | HRTIM_FLTINR1_FLT4SRC_0
                                 | (HRTIM_FLT_FILTER << HRTIM_FLTINR1_FLT4F_Pos);
     TIMA.FLTxR = HRTIM_FLTR_FLT4EN;
 
-    /* Move the preloaded PER and CMP1 into the active registers before the
-     * counter starts, then start it. Outputs stay disabled. */
+    /* Load the preloaded registers, then start the counter. Outputs stay
+     * disabled. */
     HRTIM1->sCommonRegs.CR2 = HRTIM_CR2_TASWU;
     HRTIM1->sMasterRegs.MCR |= HRTIM_MCR_TACEN;
 
@@ -276,38 +201,26 @@ static void hrtim_init(void)
                  | (2UL << (PWM_H_PIN * 2u)) | (2UL << (PWM_L_PIN * 2u));
 }
 
-/* ---- Layer 4: overcurrent trip, COMP1 + DAC3 into HRTIM fault 4 --------
+/* ---- Overcurrent trip: COMP1 + DAC3 into HRTIM fault 4 --------------------
  *
- * COMP1 compares I_OUT_SNS on PA1 (COMP1_INP) against DAC3 channel 1, an
- * internal-only DAC, set to I_TRIP_V. Its output is routed inside the chip
- * to HRTIM fault input 4, which forces both outputs to their inactive fault
- * state within the filter delay, with no software in the path.
+ * COMP1 compares I_OUT_SNS (PA1) with DAC3 channel 1 (internal only) set to
+ * I_TRIP_V. Its output goes to HRTIM fault 4 inside the chip, which forces
+ * both outputs inactive with no software involved.
  *
- * The route was measured, after a false start worth recording (Nucleo-
- * G474RE, 25 October 2026). A first test inverted the comparator with its
- * polarity bit and reported FLT6; the HAL was switched to FLT6 and then
- * showed a fault at rest. FLT6 has an internal source that is active at
- * rest, and the polarity trick had never raised the comparator at all. The
- * clean measurement drives PA1 to 3.3 V, confirms COMP1 high, and sees FLT4
- * fire. bringup/bringup_trip.c now subtracts the inputs already active at
- * rest before attributing a flag to the comparator.
+ * The COMP1 -> FLT4 route was confirmed on a Nucleo-G474RE by driving PA1 to
+ * 3.3 V (bringup/bringup_trip.c). FLT6 is not usable: its internal source is
+ * already active at rest. The 2.2 V threshold itself is
+ * checked on the board.
  *
- * INMSEL = 4 selecting DAC3_CH1 is from the manual. The bring-up drives PA1
- * to 3.3 V and to ground, which shows the threshold lies between the two
- * but not that it is 2.2 V: test 1.7 on the board, or the optional
- * low-threshold trip test, closes that.
- *
- * Latching and clearing. The HRTIM disables the outputs on a fault and they
- * stay disabled until software enables them again, which it cannot do while
- * the fault input is still active. hal_fault_active() reports the latched
- * flag OR the live comparator output, so a clear issued while the current is
- * still above the threshold is not mistaken for recovery: that is the "by
- * level, not by edge" requirement from HITL case (i).
+ * After a fault the HRTIM keeps the outputs disabled until software enables
+ * them again. hal_fault_active() returns the latched flag OR the live
+ * comparator output. A clear issued while the current is still high is then
+ * not taken as recovery.
  */
 #define DAC3_HFSEL_ABOVE_160MHZ 2u
 #define DAC3_MODE_INTERNAL      3u      /* on-chip only, buffer off */
 #define COMP1_INM_DAC3_CH1      4u
-#define COMP1_HYST_20MV         2u      /* 0.2 A at 0.1 V per amp */
+#define COMP1_HYST_20MV         2u      /* 0.2 A at 0.1 V/A */
 
 static void trip_init(void)
 {
@@ -329,41 +242,30 @@ static void trip_init(void)
                | (COMP1_HYST_20MV << COMP_CSR_HYST_Pos)
                | COMP_CSR_EN;                       /* INPSEL 0 = PA1 */
 
-    /* DAC settling and comparator start-up are a few microseconds. */
+    /* DAC settling and comparator start-up. */
     const uint32_t t0 = hal_micros();
     while ((hal_micros() - t0) < 20u) { }
 }
 
-/* ---- Layer 2: ADC ---------------------------------------------------------
+/* ---- ADC -----------------------------------------------------------------
  *
- * All five sense inputs are on ADC1, in one regular sequence triggered by
- * HRTIM ADC trigger 1 and moved to RAM by DMA1 channel 1 in circular mode.
+ * ADC1, one regular sequence per HRTIM trigger, moved to RAM by DMA1
+ * channel 1 in circular mode.
  *
  *   rank  pin    channel  signal      sampling
- *   1     PA1    IN2      I_OUT_SNS   12.5 cycles   first: closest to mid on-time
+ *   1     PA1    IN2      I_OUT_SNS   12.5 cycles
  *   2     PA2    IN3      I_PV_SNS    12.5
  *   3     PA3    IN4      V_PV_SNS    24.5
  *   4     PB0    IN15     V_BUS_SNS   24.5
  *   5     PB12   IN11     NTC_SNS     47.5
  *
- * Channel numbers from the G474 datasheet pin table. VERIFY on the board at
- * test 1.7, which applies a known level to each input in turn: the Nucleo
- * cannot check the mapping without external wiring.
+ * The output current goes first because it carries the switching ripple.
+ * The other signals move slowly enough that the 4 us the sequence takes
+ * does not matter. The synchronous clock (HCLK/4 = 42.5 MHz) keeps the
+ * trigger to sample delay fixed. Channel mapping is checked at bring-up.
  *
- * Clock: synchronous, HCLK / 4 = 42.5 MHz, under the 60 MHz limit, and
- * synchronous so that the trigger-to-sample latency is deterministic rather
- * than jittering by one asynchronous clock. The sequence takes 184 ADC
- * cycles, 4.3 us, so the first sample sits at the midpoint of the on-time
- * and the last lands 4 us later; the voltages and the temperature move far
- * too slowly for that to matter.
- *
- * The output current comes first because it is the one that carries the
- * 2.55 A ripple: the input current is smoothed by the bulk capacitors.
- *
- * Trigger selection EXTSEL = 21 is HRTIM_ADC_TRG1 in the RM0440 table for
- * ADC1/2. A wrong value does not fail loudly here: the ADC simply never
- * converts and hal_wait_tick never returns. bringup/bringup_adc.c checks the
- * cadence and the trigger position against the HRTIM counter.
+ * EXTSEL 21 is HRTIM_ADC_TRG1 for ADC1/2 (RM0440). If it is wrong the ADC
+ * never converts and hal_wait_tick hangs. bringup/bringup_adc.c checks it.
  */
 #define ADC_N_CH        5u
 #define ADC_EXTSEL_HRTIM_TRG1   21u
@@ -382,26 +284,23 @@ static void adc_init(void)
     RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN | RCC_AHB1ENR_DMAMUX1EN;
     (void)RCC->AHB1ENR;
 
-    /* Analogue mode on the five inputs. This is also the reset state, set
-     * explicitly so that no later layer can leave one of them digital. */
+    /* Analogue mode (also the reset state). */
     GPIOA->MODER |= (3UL << (1u * 2u)) | (3UL << (2u * 2u)) | (3UL << (3u * 2u));
     GPIOB->MODER |= (3UL << (0u * 2u)) | (3UL << (12u * 2u));
 
-    /* Synchronous clock, HCLK / 4. Writable only with both ADCs disabled. */
+    /* Synchronous clock, HCLK/4. Only writable with both ADCs disabled. */
     ADC12_COMMON->CCR = (ADC12_COMMON->CCR & ~ADC_CCR_CKMODE)
                       | (3UL << ADC_CCR_CKMODE_Pos);
 
-    /* Out of deep power down, regulator on, 20 us start-up. */
     ADC1->CR &= ~ADC_CR_DEEPPWD;
     ADC1->CR |= ADC_CR_ADVREGEN;
     const uint32_t t0 = hal_micros();
-    while ((hal_micros() - t0) < 25u) { }
+    while ((hal_micros() - t0) < 25u) { }           /* 20 us regulator start */
 
-    /* Single-ended calibration, with the ADC disabled. */
     ADC1->CR &= ~ADC_CR_ADCALDIF;
     ADC1->CR |= ADC_CR_ADCAL;
     while (ADC1->CR & ADC_CR_ADCAL) { }
-    for (volatile uint32_t i = 0; i < 64u; i++) { }   /* >4 ADC clocks */
+    for (volatile uint32_t i = 0; i < 64u; i++) { }   /* > 4 ADC clocks */
 
     ADC1->ISR = ADC_ISR_ADRDY;
     ADC1->CR |= ADC_CR_ADEN;
@@ -420,7 +319,7 @@ static void adc_init(void)
                | (15u << ADC_SQR1_SQ4_Pos);
     ADC1->SQR2 = (11u << ADC_SQR2_SQ5_Pos);
 
-    /* DMA before the ADC is started, or the first sequence is lost. */
+    /* DMA must be running before the first conversion. */
     DMAMUX1_Channel0->CCR = 5u << DMAMUX_CxCR_DMAREQ_ID_Pos;    /* ADC1 */
     DMA1_Channel1->CCR = 0;
     DMA1_Channel1->CPAR = (uint32_t)&ADC1->DR;
@@ -429,21 +328,20 @@ static void adc_init(void)
     DMA1_Channel1->CCR = DMA_CCR_MINC | DMA_CCR_CIRC
                        | DMA_CCR_PSIZE_0 | DMA_CCR_MSIZE_0 | DMA_CCR_EN;
 
-    /* 12 bit, right aligned, rising edge of HRTIM trigger 1, circular DMA,
-     * and overwrite on overrun so that a late read costs a stale sample
-     * rather than stopping the converter. */
+    /* 12 bit, rising edge of HRTIM trigger 1, circular DMA. With overrun
+     * mode set to overwrite, a late read gets a stale sample and the ADC
+     * keeps running. */
     ADC1->CFGR = ADC_CFGR_DMAEN | ADC_CFGR_DMACFG | ADC_CFGR_OVRMOD
                | ADC_CFGR_EXTEN_0
                | (ADC_EXTSEL_HRTIM_TRG1 << ADC_CFGR_EXTSEL_Pos);
 
     ADC1->ISR = ADC_ISR_EOS | ADC_ISR_EOC | ADC_ISR_OVR;
-    ADC1->CR |= ADC_CR_ADSTART;     /* armed; converts on each trigger */
+    ADC1->CR |= ADC_CR_ADSTART;
 }
 
-/* Natural logarithm without libm, which the board build does not link.
- * x = m * 2^e with m in [1, 2); ln m = 2 atanh(s), s = (m - 1)/(m + 1) in
- * [0, 1/3]. Five terms leave an error below 4e-7, against 1e-4 needed for
- * 0.01 K on the NTC. */
+/* ln(x) without libm. x = m * 2^e with m in [1, 2), and
+ * ln m = 2 atanh((m - 1)/(m + 1)). Five terms give < 4e-7 error, far below
+ * what 0.01 K on the NTC needs. */
 static float ln_f(float x)
 {
     union { float f; uint32_t u; } v = { .f = x };
@@ -456,10 +354,9 @@ static float ln_f(float x)
     return (float)e * 0.69314718f + 2.0f * series;
 }
 
-/* NTC as the lower leg under NTC_R_TOP_OHM to 3V3_A. Beta model. A reading
- * at either rail cannot be a temperature, so it is mapped well outside the
- * sensor band in params.h and the supervisor flags the sensor instead of
- * acting on it: a short as hot, an open trace as cold, as params.h expects. */
+/* Beta model. Readings at either rail are mapped outside the plausible band
+ * in params.h so the supervisor flags the sensor: a short as hot, an open
+ * trace as cold. */
 static float ntc_temp_c(uint16_t counts)
 {
     if (counts < 2u) {
@@ -474,12 +371,9 @@ static float ntc_temp_c(uint16_t counts)
     return (1.0f / inv_t) - 273.15f;
 }
 
-/* Called once per control period, straight after hal_wait_tick, so the DMA
- * finished writing this set at least the call overhead ago and the next set
- * is one full control period away: the copy is coherent without a lock.
- *
- * Offsets and gains from the calibration of test 1.7 belong here, between
- * the counts and the scale factors. Until then the nominal scales apply. */
+/* Called right after hal_wait_tick. The DMA has just finished this set and
+ * the next one is a full control period away, hence no lock.
+ * Offset and gain calibration from the board test go here. */
 void hal_read_all(hal_meas_t *m)
 {
     m->i_out = (float)g_adc[RK_I_OUT] * ADC_LSB_V * I_OUT_SCALE;
@@ -494,14 +388,13 @@ void hal_init(void)
     clock_init();
     gpio_init();
     timers_init();
-    trip_init();        /* comparator settled before the fault is armed */
+    trip_init();        /* comparator settled before the fault input is armed */
     hrtim_init();
     adc_init();
 }
 
-/* The caller clamps to the control limits. This clamp is only the hardware
- * one, and also maps a NaN to the minimum rather than to an undefined
- * conversion. */
+/* Hardware limits only. The caller applies the control limits. A NaN maps
+ * to the minimum. */
 void hal_write_duty(float d)
 {
     const float c = d * (float)HRTIM_PER;
@@ -517,8 +410,7 @@ void hal_write_duty(float d)
     if (mid < HRTIM_CMP_MIN) {
         mid = HRTIM_CMP_MIN;
     }
-    /* Both preloaded, both transfer on the same roll-over: the trigger can
-     * never sit at the midpoint of a duty that is not the one applied. */
+    /* Both are preloaded and change on the same roll-over. */
     TIMA.CMP1xR = cmp;
     TIMA.CMP3xR = mid;
 }
@@ -533,8 +425,8 @@ void hal_pwm_disable(void)
     HRTIM1->sCommonRegs.ODISR = HRTIM_ODISR_TA1ODIS | HRTIM_ODISR_TA2ODIS;
 }
 
-/* Low side only: CHA2 runs as the complement of the internal CHA1 waveform
- * while the CHA1 pin stays at its idle low level. */
+/* Only CHA2 enabled: the low side switches as the complement of CHA1 while
+ * the CHA1 pin stays idle low. */
 void hal_precharge_bootstrap(void)
 {
     HRTIM1->sCommonRegs.OENR = HRTIM_OENR_TA2OEN;
@@ -543,11 +435,8 @@ void hal_precharge_bootstrap(void)
     HRTIM1->sCommonRegs.ODISR = HRTIM_ODISR_TA2ODIS;
 }
 
-/* Control periods that overran. If the flag is already set on entry the
- * previous period took longer than one control period, and any further overruns in that
- * same period are lost, since the flag cannot count. Nonzero here means the
- * 10 kHz timing the margins assume is not being met; read it in the debugger
- * until hal_log exists. */
+/* Count of control periods that overran (EOS already set on entry). Several
+ * overruns in a row count as one. Read it in the debugger. */
 volatile uint32_t hal_tick_overruns;
 
 void hal_wait_tick(void)
@@ -556,11 +445,9 @@ void hal_wait_tick(void)
         hal_tick_overruns++;
     }
     while (!(ADC1->ISR & ADC_ISR_EOS)) { }
-    ADC1->ISR = ADC_ISR_EOS;            /* write 1 to clear */
-    /* EOS is raised at the end of the last conversion; the DMA moves that
-     * result a few cycles later. In circular mode the count reloads to the
-     * sequence length after the last transfer, which is the signal that
-     * the whole set is in RAM. */
+    ADC1->ISR = ADC_ISR_EOS;
+    /* EOS comes slightly before the DMA moves the last result. In circular
+     * mode CNDTR reloads after the last transfer. Wait for that reload. */
     while (DMA1_Channel1->CNDTR != ADC_N_CH) { }
 }
 
@@ -574,6 +461,7 @@ void hal_fault_clear(void)
 {
     HRTIM1->sCommonRegs.ICR = HRTIM_ICR_FLT4C;
 }
+
 bool hal_pgood(void)
 {
     return (GPIOB->IDR & (1UL << PGOOD_PIN)) != 0UL;
@@ -585,9 +473,11 @@ void hal_led_heartbeat(bool on)
 {
     GPIOA->BSRR = on ? (1UL << LED_HB_PIN) : (1UL << (LED_HB_PIN + 16));
 }
+
 void hal_led_fault(bool on)
 {
     GPIOA->BSRR = on ? (1UL << LED_FLT_PIN) : (1UL << (LED_FLT_PIN + 16));
 }
 
+/* No log channel on the board yet. */
 void hal_log(const uint8_t *buf, size_t n) { (void)buf; (void)n; }

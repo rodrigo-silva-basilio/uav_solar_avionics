@@ -3,20 +3,20 @@
  * @brief Check of HAL layer 3 (HRTIM) on the Nucleo-G474RE with no wiring.
  *
  * The input data register reflects the pin level even when the pin is
- * driven by an alternate function, so the core can watch its own PWM
+ * driven by an alternate function, which lets the core watch its own PWM
  * outputs. A fully unrolled loop copies GPIOA->IDR into RAM as fast as the
- * bus allows; TIM5, free running at 170 MHz, timestamps the start and end
+ * bus allows. TIM5, free running at 170 MHz, timestamps the start and end
  * of the burst, which gives the sample interval in timer ticks. One tick is
- * 5.88 ns, the same as one dead-time step, so the expected dead time is 17
+ * 5.88 ns, the same as one dead-time step. The expected dead time is 17
  * ticks and the switching period 1700.
  *
  * Resolution is one sample, a few ticks, against 5.88 ns for the loopback
- * capture in bringup_hrtim.c. That is coarse but sufficient for the question
- * that matters before the board: whether the dead time is about 100 ns or
- * eight times shorter, which is what a wrong DTPRSC would give.
+ * capture in bringup_hrtim.c. That is coarse, but enough to tell before the
+ * board whether the dead time is about 100 ns or eight times shorter, which
+ * is what a wrong DTPRSC would give.
  *
- * The check that matters most is the overlap count: any sample with both
- * outputs high is shoot-through on the board, whatever the timings say.
+ * The main check is the overlap count. Any sample with both outputs high is
+ * shoot-through on the board, whatever the timings say.
  *
  * Results on the ST-LINK virtual COM port (LPUART1, PA2/PA3, 115200 8N1),
  * repeated every two seconds.

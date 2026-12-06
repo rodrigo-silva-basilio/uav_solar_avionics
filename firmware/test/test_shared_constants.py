@@ -1,12 +1,6 @@
-"""Check that the firmware and the plant model agree on shared constants.
+"""Check that params.h and the control-loop model agree on shared constants.
 
-Ten quantities appear in both src/analysis/cv_loop_model.py and
-firmware/include/params.h. Nothing enforces that they stay equal, and a
-divergence would be silent: the HITL would keep running and measure a
-converter that does not exist.
-
-Run from the repository root:
-    python firmware/test/test_shared_constants.py
+Usage: python firmware/test/test_shared_constants.py
 """
 from __future__ import annotations
 
