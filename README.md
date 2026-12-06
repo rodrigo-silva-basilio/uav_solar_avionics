@@ -1,139 +1,127 @@
 # uav_solar_avionics
 
-Energy and control analysis for the power electronics side of a solar UAV
-feasibility study. Undergraduate thesis, Aerospace Engineering, Instituto
-Superior Técnico.
+Power electronics for a solar-powered UAV. The repository holds an energy
+model of the mission, the design and firmware of a maximum power point
+tracking (MPPT) converter, and a closed-loop bench in which that firmware runs
+against a model of the converter and the solar array.
 
-## What the project is about
+This was an independent summer project by a student of Instituto Superior
+Técnico, with no academic affiliation or advisors. The full write-up is
+`report/uav_pdu_report.pdf`.
 
-The question is whether a small solar-powered aircraft can stay airborne for
-days over Pampilhosa da Serra during the fire season. My half of the work is
-the power chain: the converter that takes energy from the array, tracks the
-array's maximum power point, and charges the battery. The other half, flight
-trajectory optimisation, is separate work by a colleague.
+## Background
 
-The hardware this supports is a synchronous buck converter, 48 V down to 24 V
-at 14 A, with the MPPT running on an STM32G474 and a four-layer board I laid
-out myself.
+The wider study asks whether a small solar aircraft can stay airborne for
+days over Pampilhosa da Serra, in central Portugal, during the wildfire
+season. This repository covers the power chain from the array to the battery.
 
-## What the model says
+At its center is a synchronous buck converter from the 48 V array to the
+24 V battery bus, rated at 14 A and controlled by an STM32G474. A voltage
+loop holds the array at the reference set by a perturb and observe tracker.
 
-Running the seven days from mid-September 2020, the array harvests 6442 Wh
-against a consumption of 7560 Wh. That works out at 38.4 W of sustainable
-power against a flight load of about 45 W, so the mission does not close.
+The reference airframe is the ETH Zurich AtlantikSolar AS-2, fitted with 84
+SunPower C60 cells (1.29 m²) and a 6S12P pack of Panasonic NCR18650B cells.
+Flight load, mass, cruise speed and maneuver envelope come from the companion
+trajectory and fleet sizing study by João Abecasis.
 
-Taken alone that number is misleading, and finding out why was the most useful
-thing this analysis produced. Sweeping the same seven-day window across five
-years gives sustainable power anywhere from 38.3 W in 2019 to 57.0 W in 2017.
-The verdict changes sign inside normal weather variability, and 2020, the year
-the baseline happens to use, is one of the two worst in the sample. Moving the
-window to July closes the mission with margin in every year tested.
+## Main results
 
-So the honest conclusion is not that the aircraft cannot do it. It is that
-viability is a property of the window and the year, and that the spread from
-weather alone is roughly ten times larger than the largest uncertainty in the
-model. Whatever this study establishes, it does not establish a yes or no.
+Over the seven days from 15 September 2020, the array harvests 6185 Wh
+against a consumption of 7560 Wh at a 45 W flight load. In that window
+1676 Wh of load go unserved, and the battery spends 42 h at its lower limit.
 
-## What is in here
+With the same window in each year from 2016 to 2020, the sustainable power
+ranges from 36.8 W to 53.3 W and two of the five years persist. Sweeping every
+seven-day window from June to mid-October shows that no start month persists
+in every year. July does best, with 77% of its windows persisting.
 
-`config/params.py` holds every constant. Each one is marked as either a
-datasheet figure, a reference platform figure, or a premise I chose, because
-the conclusion is a sensitivity statement and a sensitivity statement is only
-worth the honesty of the numbers feeding it.
+Window and weather move the unserved energy by up to 1999 Wh. For comparison,
+the largest model uncertainty (mismatch) moves it by 186 Wh, and the
+conversion and tracking efficiencies by 115 Wh and 114 Wh over their bands.
+Whether the mission closes therefore depends mainly on the window and the year.
 
-`src/model/` is the energy model: a per-cell array model with explicit cell
-temperature from NOCT, a Coulomb-counting battery with an OCV table, and the
-multi-day integration.
+On the software-in-the-loop bench, the tracking efficiency under uniform
+light is 99.99% in steady state and 99.7% to 99.8% during a 30 °/s roll. A
+cloud edge fifty times faster than the EN 50530 ramps brings it to between
+89.4% and 96.2%, depending on the phase of the tracker when the edge arrives.
 
-`src/utils/` fetches hourly irradiance and air temperature from PVGIS and
-caches it on disk.
+## Repository layout
 
-`src/analysis/` holds the standalone studies. Each one answers a single
-question and prints a table:
+    config/params.py     model constants, each with its source
+    src/model/           energy model: cell temperature, battery, multi-day integration
+    src/utils/           PVGIS download and cache, header parser, plotting
+    src/analysis/        standalone studies, one question each
+    src/hitl/            plant model and lock-step harness for the firmware
+    firmware/            converter firmware for the STM32G474 (see firmware/README.md)
+    bench/               cycle-count benchmark of the control step on the MCU
+    tools/               consistency checks and supporting analyses
+    report/              LaTeX source of the report and its figures
+    data/                cached PVGIS hourly series, 2016 to 2020
 
-- `cv_loop_model.py` — small-signal model of the voltage loop: margins,
-  crossover, settling time against the MPPT period
-- `sensitivity.py` — how much each premise moves the verdict
-- `window_sweep.py` — mission window and year
-- `tilt_sensitivity.py` — array tilt angle
-- `inductor_envelope.py` — thermal envelope of the main inductor
-- `cap_check.py`, `cap_sizing.py`, `current_conditions.py` — converter
-  dimensioning checks
-- `pdu_shading.py`, `camber_factor.py`, `camber_tracking.py`,
-  `sweep_cost.py` — partial shading, the global sweep and what it costs
+Each study in `src/analysis/` prints a table. The main ones are:
 
-`firmware/` is the converter firmware for the STM32G474; see its README.
+- `sensitivity.py`: how much each premise moves the result
+- `window_sweep.py`: mission window and year
+- `season_sweep.py`: every seven-day window from June to mid-October, all years
+- `cv_loop_model.py`: small-signal model of the voltage loop, with margins and crossover
+- `pdu_shading.py`, `camber_tracking.py`, `sweep_cost.py`: partial shading,
+  the global sweep and its cost
 
-`src/hitl/` closes the loop between that firmware, compiled for the host,
-and a plant model, frame by frame in lock step. It is where the tracking
-efficiency is measured.
-
-`tools/check_constants.py` audits the firmware constants that were chosen
-rather than derived; `tools/count_checks.sh` runs every suite and counts
-the checks, refusing to report a total if any failed.
+`inductor_envelope.py`, `cap_sizing.py` and `current_conditions.py` are early
+sizing scripts. Their defaults predate the final board.
 
 ## Running it
+
+You need Python 3.10 or later. The firmware tests need `gcc` and `make`, and
+the board build needs `arm-none-eabi-gcc`.
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
 
-    python3 -m src.main                      # baseline run
+    python3 -m src.main                        # baseline run, writes two plots
     python3 -m src.analysis.sensitivity
     python3 -m src.analysis.window_sweep
-    python3 -m src.analysis.cv_loop_model
 
-    make -C firmware test                    # C unit tests
-    make -C firmware                         # HITL binary
-    PYTHONPATH=. python3 -m pytest -q        # Python tests, HITL included
-    PYTHONPATH=. python3 -m src.hitl.stimuli # the HITL stimulus matrix
-    make count-checks                        # all of the above, counted
+    make -C firmware test                      # C unit tests
+    make -C firmware                           # HITL binary
+    PYTHONPATH=. python3 -m pytest -q          # Python tests, HITL included
+    PYTHONPATH=. python3 -m src.hitl.stimuli   # the HITL stimulus matrix
+    make count-checks                          # every suite, with a pass/fail total
 
-The first run pulls a year of hourly data from PVGIS and caches it under
-`data/`, which is not tracked. After that it works offline.
+Hourly irradiance and air temperature in `data/` come from PVGIS 5.3
+(European Commission, Joint Research Centre). If you delete the cache, the
+first run downloads it again.
 
-## Two decisions worth explaining
+## Limitations
 
-**Charge, not energy, drives the battery model.** A battery stores charge, and
-the energy you get back depends on the voltage you draw it at, which depends
-on how full it is. A model that just adds and subtracts watt-hours
-overestimates endurance near the end of a discharge, and that is exactly where
-this verdict gets decided.
+Cell temperature follows the NOCT model, which describes a module in still
+air. In flight the AtlantikSolar measured a much smaller rise. Because of
+this, the model underestimates the harvest by up to about 356 Wh over the
+window.
 
-**Uncertainties and choices are reported in separate tables.** The flight load
-and the mission window move the answer more than anything else, but they are
-decisions somebody makes, not things nobody has measured. Ranking them
-together in one list would suggest they are the same kind of quantity.
+Mismatch and wiring losses are an allowance. They can only be measured once a
+wing exists.
 
-## What this does not cover
+The board has been assembled and brought up. Efficiency, thermal and
+closed-loop tests need a load and instruments that were not available.
+Therefore, the conversion efficiency of 0.97 remains a design estimate, and
+the tracking efficiency comes from simulation. Chapter 8 of the report gives the test
+protocol with its predicted values.
 
-NOCT is a catalogue figure for a module sitting in free air. Cells laminated
-into a wing have no airflow underneath, but they also fly at 9 m/s, and I have
-no way to know which effect wins without a measurement. It turns out not to
-matter much: the verdict moves 60 Wh across the whole plausible range.
-
-Mismatch and wiring is an allowance, not a measurement, and it is the largest
-single uncertainty here at 151 Wh. It only closes once a wing physically
-exists.
-
-Tracking efficiency in the energy model is anchored to published figures for
-uniform irradiance. Partial shading is analysed separately
-(`pdu_shading.py`) and measured on the firmware in the HITL (case (c)); how
-often it occurs in flight still depends on the roll distribution from the
-trajectory work.
-
-Battery capacity loss in the cold is not modelled at all, and September nights
-in the interior get cold enough that it probably should be.
-
-The weather sample is five years at one site, which for a quantity whose
-spread dominates the result is not many.
+All weather data are from one site, over five years.
 
 ## Sources
 
-Reference platform figures come from Oettershagen et al., *Design of Small
-Hand-Launched Solar-Powered UAVs*, Journal of Field Robotics 34(7). The method
-for isolating tracking efficiency follows Martinez-Lopez et al., Energies
-15(20):7562. Dynamic tracking figures are from Ishaque, Salam and Lauss,
-Applied Energy 119:228-236. Irradiance and temperature data are from PVGIS 5.3
-(European Commission JRC). Cell parameters are from the SunPower C60 datasheet
-001-66352 Rev A4, and battery parameters from the Panasonic NCR18650B
-datasheet.
+Reference platform figures are from Oettershagen et al., "Design of small
+hand-launched solar-powered UAVs: From concept study to a multi-day world
+endurance record flight", Journal of Field Robotics 34(7), 2017. Dynamic
+tracking figures are from Ishaque, Salam and Lauss, Applied Energy 119,
+2014. Cell data are from the SunPower C60 datasheet 001-66352 Rev A4, and
+battery data from the Panasonic NCR18650B datasheet. See the report for the
+full list.
+
+## License and citation
+
+The code is under the MIT License (`LICENSE`). The CMSIS files in
+`firmware/vendor/` keep their own licenses. To cite this work, use
+`CITATION.cff`.
