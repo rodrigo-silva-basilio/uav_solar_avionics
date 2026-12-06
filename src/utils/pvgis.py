@@ -1,9 +1,8 @@
-"""PVGIS hourly irradiance retrieval for the v1 generation model.
+"""Hourly irradiance and air temperature from PVGIS 5.3 (seriescalc).
 
-Fetches global horizontal irradiance (GHI) time series from the PVGIS 5.3
-seriescalc endpoint, caches the raw response on disk, and exposes an hourly
-irradiance profile for the energy simulation. Plane-of-array equals GHI here
-because the array is modelled horizontal (PVGIS_ANGLE = 0).
+Responses are cached as JSON under params.PVGIS_CACHE_DIR, one file per
+location, year and radiation database. The array is horizontal
+(PVGIS_ANGLE = 0) and in-plane irradiance is GHI. Timestamps are UTC.
 """
 
 import json
@@ -42,7 +41,7 @@ def _build_url(raddatabase: str) -> str:
 
 
 def _fetch_raw(raddatabase: str) -> dict:
-    """Return the parsed PVGIS response, from cache if present else network."""
+    """Parsed PVGIS response, from the cache if present, else the network."""
     cache = _cache_path(raddatabase)
     if cache.exists():
         with cache.open("r", encoding="utf-8") as f:
@@ -52,51 +51,42 @@ def _fetch_raw(raddatabase: str) -> dict:
     with urllib.request.urlopen(url, timeout=30) as response:
         payload = json.loads(response.read().decode("utf-8"))
 
-    with cache.open("w", encoding="utf-8") as f:
+    # Write then rename, so that an interrupted run cannot leave a truncated
+    # cache.
+    tmp = cache.with_suffix(".json.part")
+    with tmp.open("w", encoding="utf-8") as f:
         json.dump(payload, f)
+    tmp.replace(cache)
     return payload
 
 
 def _extract_ghi(payload: dict) -> list[float]:
-    """Pull the global irradiance series (W/m^2) from a PVGIS payload.
-
-    With components=1 the hourly record exposes beam (Gb), diffuse (Gd) and
-    reflected (Gr) on the horizontal plane; their sum is GHI.
-    """
+    """Global horizontal irradiance (W/m2): beam + diffuse + reflected."""
     hourly = payload["outputs"]["hourly"]
-    ghi: list[float] = []
-    for record in hourly:
-        ghi.append(record["Gb(i)"] + record["Gd(i)"] + record["Gr(i)"])
-    return ghi
+    return [r["Gb(i)"] + r["Gd(i)"] + r["Gr(i)"] for r in hourly]
 
 
 def _extract_temp(payload: dict) -> list[float]:
-    """Pull the 2m air temperature series (degC) from a PVGIS payload."""
+    """Air temperature at 2 m (degC)."""
     hourly = payload["outputs"]["hourly"]
     return [record["T2m"] for record in hourly]
 
 
 def _fetch_payload() -> dict:
-    """Return the cached/fetched PVGIS payload, primary db with fallback."""
+    """PVGIS payload from the primary database, or the fallback on failure."""
     try:
         return _fetch_raw(params.PVGIS_RADDATABASE)
-    except (urllib.error.URLError, urllib.error.HTTPError):
+    except (urllib.error.URLError, TimeoutError):
+        # URLError includes HTTPError. A timeout while reading the body
+        # raises TimeoutError instead.
         return _fetch_raw(params.PVGIS_RADDATABASE_FALLBACK)
 
 
 def fetch_ghi_series() -> list[float]:
-    """Hourly GHI series (W/m^2) for the mission location.
-
-    Tries the primary radiation database, falls back to the secondary one on
-    any network or HTTP failure. Raises if both fail.
-    """
+    """Hourly GHI (W/m2) for the mission location and year."""
     return _extract_ghi(_fetch_payload())
 
 
 def fetch_temp_series() -> list[float]:
-    """Hourly 2m air temperature series (degC), same grid as fetch_ghi_series.
-
-    Same cache, same fallback path, so the two series are always aligned
-    index-for-index -- required for the NOCT cell-temperature model.
-    """
+    """Hourly air temperature (degC), on the same grid as fetch_ghi_series."""
     return _extract_temp(_fetch_payload())

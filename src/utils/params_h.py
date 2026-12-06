@@ -1,16 +1,10 @@
-"""Read numeric constants from the firmware headers.
+"""Numeric constants read from the firmware headers.
 
-One parser for the whole repository. There were three, with three different
-regular expressions: one rejected an indented #define, two rejected an
-unsigned suffix such as the `4u` on MPPT_SWEEP_DWELL, and none of them said
-so. A constant the parser silently skips is a constant some script then
-restates by hand, which is how check_constants.py came to report a stale
-fault cooldown for a day.
-
-Only plain numeric literals are returned. Expressions, such as
-`(1.0f / V_PV_DIVIDER)` or `T_DERATE_START_C`, are skipped rather than
-evaluated: a caller that needs one derives it in Python from the literals it
-is built from, and gets a KeyError if it asks for one by name.
+The single parser for #define values in the repository. It accepts indented
+defines and C suffixes such as 4u or 0.5f. Only plain decimal literals are
+returned. Expressions such as (1.0f / V_PV_DIVIDER) are skipped: a caller
+that needs one derives it from its literals, and asking for it by name raises
+a KeyError.
 """
 from __future__ import annotations
 
