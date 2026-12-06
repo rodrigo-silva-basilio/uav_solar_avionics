@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
-data/
+.pytest_cache/
 .venv/
 venv/
 *.png
@@ -8,13 +8,21 @@ logs/
 bench/*.elf
 firmware/build/
 docs/
+
+# LaTeX build output; the released PDF is report/uav_pdu_report.pdf
 report/*.aux
+report/*.bbl
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.lof
 report/*.log
+report/*.lot
 report/*.out
 report/*.toc
-report/*.lof
-report/*.lot
-report/*.fls
-report/*.fdb_latexmk
-report/*.blg
 report/main.pdf
+
+# Earlier drafts and the Portuguese edition, kept locally
+report/relatorio_v*.pdf
+relatorio_pt.zip
+report_pt/
