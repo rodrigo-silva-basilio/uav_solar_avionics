@@ -1,44 +1,30 @@
-"""Cold start with both loops closed, and the sweep that fixes KI_CC.
+"""Cold start with both loops closed: lower duty clamp, KI_CC and margin.
 
-Why this exists
-    The control guide records that below a KI_CC threshold "between 0.3 and
-    1.0" the cold start stalls whatever the anti-windup policy does. That
-    finding governs a firmware constant, and the script behind it is not in
-    the repository: buck_plant is the plant, not the controller. The number
-    was therefore carried on trust.
-
-    This reproduces the experiment. It closes the loop the firmware actually
-    implements, in the same units the frequency-domain model uses, and sweeps
-    the gain until the cold start fails.
-
-What it also found
-    The lower duty limit is a clamp applied after the minimum selector, so it
-    overrides the current loop. With the margin at 0.01 that clamp commands
-    more current than the current loop is allowed to permit, at every
-    operating point in the envelope. See the static check in main.
+Usage: python tools/cold_start.py
 """
 from __future__ import annotations
 
 import math
 
-# --- plant, from the control guide -----------------------------------------
+# plant (params.h)
 L = 47e-6            # [H]
 CIN = 128e-6         # [F]
 VBUS = 24.0          # [V]
 RL = 0.0231          # [Ohm] whole inductor branch
 
-# --- array, single diode fitted to the C60 datasheet ------------------------
+# array: pdu_shading's single-diode fit to the C60, rounded
 N_CELLS = 84
 CELL_ISC = 6.26
 VT = 0.02585
 N_IDEALITY = 1.5078
 I_SAT = 1.4967e-7
 
-# --- controller ------------------------------------------------------------
+# controller
 TD = 100e-6          # [s] control period
 KI_CV = 6.54422      # [duty per volt per second]
 KI_CC = 9.66399      # [duty per amp per second]
 D_MAX = 0.90
+# Not the firmware value (0.0): reproduces the start-up stall.
 D_MIN_MARGIN = 0.01
 AW_MARGIN = 0.1
 I_LIMIT = 14.0
@@ -84,8 +70,8 @@ class Controller:
                  clamp_before_selector: bool = False):
         self.ki_cc = ki_cc
         self.d_min_margin = d_min_margin
-        # Whether the lower clamp is applied to each candidate before the
-        # selector, instead of to the winner afterwards. See main.
+        # Apply the lower clamp to each candidate before the selector rather
+        # than to the selected duty afterwards.
         self.clamp_before = clamp_before_selector
         self.integ_cv = 0.0
         self.integ_cc = 0.0
@@ -95,7 +81,8 @@ class Controller:
 
     def step(self, v_pv: float, i_out: float, v_ref: float,
              i_limit: float = I_LIMIT) -> float:
-        # The plant gain is negative, so the error is measured minus reference.
+        # Since the plant gain is negative, the error is measured minus
+        # reference.
         self.integ_cv += KI_CV * TD * (v_pv - v_ref)
         self.integ_cc += self.ki_cc * TD * (i_limit - i_out)
 
@@ -190,15 +177,20 @@ def sweep_ki_cc() -> None:
     print("=" * 72)
     print("2. COLD START AGAINST KI_CC")
     print("=" * 72)
-    print(f"  {'KI_CC':>9}{'V_pv':>9}{'i_L':>9}{'duty':>8}"
-          f"{'capture':>10}{'peak i':>9}{'verdict':>10}")
-    print("  " + "-" * 64)
-    for ki in (0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 9.66399, 30.0, 100.0):
-        r = cold_start(ki)
-        verdict = "reaches" if r["capture"] > 0.98 else "STALLS"
-        print(f"  {ki:>9.3g}{r['v_pv']:>9.2f}{r['i_l']:>8.2f} A"
-              f"{r['duty']:>8.4f}{100 * r['capture']:>9.1f}%"
-              f"{r['i_peak']:>8.1f} A{verdict:>10}")
+    # Firmware margin (0.0) first, then 0.01 to show the failure mode.
+    for margin, title in ((0.0, "firmware margin 0.0"),
+                          (D_MIN_MARGIN, f"demonstration margin {D_MIN_MARGIN}")):
+        print(f"  {title}")
+        print(f"  {'KI_CC':>9}{'V_pv':>9}{'i_L':>9}{'duty':>8}"
+              f"{'capture':>10}{'peak i':>9}{'verdict':>10}")
+        print("  " + "-" * 64)
+        for ki in (0.01, 0.03, 0.1, 0.2, 0.3, 1.0, 3.0, 9.66399, 30.0, 100.0):
+            r = cold_start(ki, d_min_margin=margin)
+            verdict = "reaches" if r["capture"] > 0.98 else "STALLS"
+            print(f"  {ki:>9.3g}{r['v_pv']:>9.2f}{r['i_l']:>8.2f} A"
+                  f"{r['duty']:>8.4f}{100 * r['capture']:>9.1f}%"
+                  f"{r['i_peak']:>8.1f} A{verdict:>10}")
+        print()
 
 
 def sweep_margin() -> None:

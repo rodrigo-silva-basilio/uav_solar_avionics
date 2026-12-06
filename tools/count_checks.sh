@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Count the automated checks, and refuse to report a total if any failed.
-#
-# The counts come from the printed "ok" lines, so a suite that fails still
-# prints a number. Counting FAIL alongside, and checking each suite's exit
-# status, keeps a red run from being quoted as a check count.
+# Count the automated checks from their printed "ok" lines. Exits nonzero,
+# and says the count is not valid, if any suite failed or printed FAIL.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
