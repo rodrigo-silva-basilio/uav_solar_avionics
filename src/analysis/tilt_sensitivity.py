@@ -1,25 +1,4 @@
-"""Persistence against a fixed tilt of the array.
-
-Separates the part of the deficit that comes from capture geometry (a
-horizontal array) from the part due to the mission itself. PVGIS is fetched at each tilt and
-the v1 persistence simulation is run on it.
-
-PVGIS returns Gb(i), Gd(i) and Gr(i) already transposed to the requested plane
-(pvlib: poa_direct, poa_sky_diffuse, poa_ground_diffuse). Their sum is the
-plane-of-array irradiance, and no further projection is applied.
-
-Angle 0 reproduces the baseline. The tilted rows are an optimistic bound:
-  - a fixed tilt does not represent a manoeuvring aircraft whose heading
-    changes through the mission;
-  - ETA_CAMBER is derived for a horizontal array, and the cached tilted series
-    give 0.955 at 20 deg and 0.952 at 40 deg against 0.960 at 0 deg;
-  - harvest is not persistence: 40 deg gathers more than 20 deg yet leaves
-    more unmet energy and more hours at the floor, because tilt shifts when
-    the energy arrives.
-
-Since the baseline PVGIS cache is not keyed by angle, this module keeps its
-own.
-"""
+"""Persistence against a fixed tilt of the array."""
 
 from __future__ import annotations
 

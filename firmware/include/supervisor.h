@@ -7,8 +7,8 @@
  * duty.
  *
  * Intervals are counted in calls, since hal_micros wraps every 71.6 min.
- * They stretch if the main loop falls behind, which
- * none of them is sensitive to.
+ * They stretch if the main loop falls behind, which none of them is
+ * sensitive to.
  */
 #ifndef SUPERVISOR_H
 #define SUPERVISOR_H

@@ -1,26 +1,4 @@
-"""Partial shading of the array and the choice of bypass grouping.
-
-Under uniform irradiance the P-V curve has one maximum. Under partial shading
-the bypass diodes create several, and perturb and observe can settle on the
-wrong one. This compares bypass topologies against the shading the reference
-platform actually sees.
-
-Geometry (Oettershagen et al., J. Field Robotics 34(7), 2017): the AS-2 wing
-is built from three pieces of similar span, with 7 deg of dihedral on the
-outer pieces only. The model takes the three panels as equal, 28 cells each.
-Unequal aligned splits from 27/30/27 to 24/36/24 move the global peak up
-(32.5 to 34.2 V at 25 C, 29.1 to 30.7 V at 60 C), which makes equal panels
-the conservative case. Climb and descent tilt the whole wing and cause no
-spanwise mismatch. Roll does, through the dihedral, giving three illumination
-levels.
-
-The 2 x 42 grouping splits the string on the centreline. Each group then
-holds one outer panel and half of the centre panel and is non-uniform whenever
-the aircraft rolls. A bypass diode cannot help with mismatch inside its own
-group. Grouping per panel removes the mechanism. Group size also matters for
-hot spots: a bypassed 42-cell group puts about 24 V of reverse bias on its
-worst cell, against the 18 to 24 cells per diode of commercial modules.
-"""
+"""Partial shading of the array and the choice of bypass grouping."""
 
 from __future__ import annotations
 
@@ -36,15 +14,11 @@ V_BYPASS = 0.4       # [V]  Schottky bypass diode forward drop
 
 N_CELLS = 84         # cells in series
 N_PANELS = 3         # wing is built from three spanwise panels
-DIHEDRAL_DEG = 7.0   # outer panels only; centre panel is flat
+DIHEDRAL_DEG = 7.0   # outer panels only, the centre panel is flat
 
 
 def _fit_diode_model() -> tuple[float, float]:
-    """Return (ideality factor, saturation current) matching the datasheet.
-
-    Bisects on n so that the MPP falls at the datasheet Vmp; I0 follows from
-    the open-circuit condition.
-    """
+    """Return (ideality factor, saturation current) matching the datasheet."""
     imp = CELL_PMP / CELL_VMP
 
     def residual(n: float) -> float:
@@ -74,11 +48,7 @@ def cell_voltage(current: float, photocurrent: float) -> float:
 
 
 def panel_irradiance(roll_deg: float, sun_zenith_deg: float) -> np.ndarray:
-    """Relative irradiance on each of the three panels during a roll.
-
-    Sun in the roll plane, the worst case for spanwise mismatch. The centre
-    panel normal sits at the roll angle, the outer ones at roll -/+ dihedral.
-    """
+    """Relative irradiance on each of the three panels during a roll."""
     tilts = np.array([roll_deg - DIHEDRAL_DEG, roll_deg, roll_deg + DIHEDRAL_DEG])
     incidence = np.deg2rad(tilts - sun_zenith_deg)
     return np.clip(np.cos(incidence), 0.0, None)
@@ -98,13 +68,7 @@ def make_groups(n_groups: int) -> list[slice]:
 
 def string_voltage(current: float, cell_g: np.ndarray,
                    groups: list[slice]) -> float:
-    """String voltage [V] at a given current, with bypass diodes active.
-
-    A group whose weakest cell cannot carry the string current is bypassed and
-    sits at -V_BYPASS. The reverse-breakdown region of the shaded cell is not
-    modelled. Scalar reference for test_pv_curve. pv_curve is the vectorised
-    form used elsewhere.
-    """
+    """String voltage [V] at a given current, with bypass diodes active."""
     total = 0.0
     for grp in groups:
         photocurrents = cell_g[grp] * CELL_ISC
@@ -139,11 +103,7 @@ def pv_curve(cell_g: np.ndarray, groups: list[slice],
 
 def run_po(voltages: np.ndarray, powers: np.ndarray,
            step: float = 0.25, n_steps: int = 600) -> tuple[float, float]:
-    """Settle point of a P&O search descending from open circuit.
-
-    Starting near Voc matches the converter's cold start, and is also where
-    P&O is most likely to lock onto a high-voltage local maximum.
-    """
+    """Settle point of a P&O search descending from open circuit."""
     def power_at(v: float) -> float:
         return float(np.interp(v, voltages, powers))
 

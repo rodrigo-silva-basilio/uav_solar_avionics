@@ -1,42 +1,6 @@
 """Energy cost of the periodic global sweep over the mission window.
 
-Scaling the harvest by the 0.22 % duty cycle is wrong twice: harvest is not
-uniform in time, and the array keeps delivering while the ramp runs. The cost
-is the area between the ramp and the power the tracker would have held at the
-P&O settle point. The global peak is not used, since the sweep's benefit is
-counted in camber_tracking and the HITL shading cases. Where the ramp crosses a taller
-hill, the surplus is subtracted.
-
-Duration, from mppt_step: one arming period, then MPPT_SWEEP_DWELL periods at
-each of the 33 points from V_REF_MAX_V to V_REF_MIN_V, giving 1 + 33 x 4 =
-133 periods, 1.33 s.
-
-The cost is about 31 % of what the tracker would have collected during the
-sweep (median over the grid), from 30.7 % at the zenith to 37 to 38 % at 15
-to 20 deg. Since the P-V curve is flat near its top, the ramp loses little
-until the low-voltage tail.
-
-On the chordwise axis alone the sweep recovers only camber_tracking's tracking
-loss. A peak below V_REF_MIN is out of reach of the ramp as well. Against that
-it is a net loss in every cached year:
-
-    2016  costs 6.6, recovers 4.2, net -2.4 Wh
-    2017  costs 6.6, recovers 3.3, net -3.3 Wh
-    2018  costs 6.3, recovers 3.2, net -3.1 Wh
-    2019  costs 4.2, recovers 1.7, net -2.5 Wh
-    2020  costs 4.1, recovers 1.6, net -2.5 Wh
-
-The sweep is there for spanwise mismatch (roll and local shadow), which this
-does not measure.
-
-Guards: grid points where the base power is under P_FLOOR_W are skipped,
-since at low sun every group can be bypassed (string Voc of -1.2 V, three diode drops).
-The ramp starts at 62 V, above Voc everywhere here, where np.interp clamps to
-the open-circuit end of the curve (0.01 W). Over the worst eleven points that
-is 0.02 J against deficits of 4 to 114 J, and the clamp is left in.
-
-Run from the repository root:
-    python -m src.analysis.sweep_cost
+Usage: python -m src.analysis.sweep_cost
 """
 from __future__ import annotations
 

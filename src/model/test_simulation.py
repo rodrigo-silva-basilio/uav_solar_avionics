@@ -1,10 +1,4 @@
-"""Tests of how the energy model counts unmet load.
-
-A step that reaches the battery floor must charge to unmet energy only the
-part of its deficit the pack could not deliver. Charging the whole step makes
-unmet energy jump by up to one step of load (11.25 Wh at 45 W and 15 min)
-when a floor entry crosses a step boundary.
-"""
+"""Tests of how the energy model counts unmet load."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -29,11 +23,7 @@ def _overridden(**overrides):
 
 
 def test_floor_entry_charges_only_the_shortfall():
-    """A day with no generation, starting just above the floor.
-
-    The pack delivers the energy stored between the starting SoC and the
-    floor. Only the rest of the load is unmet.
-    """
+    """A day with no generation, starting just above the floor."""
     soc0 = params.MIN_SOC + 0.01
     day = _run_day(lambda t: 0.0, soc0)
     load_wh = params.LOAD_POWER_W * params.DAY_HOURS
@@ -45,11 +35,7 @@ def test_floor_entry_charges_only_the_shortfall():
 
 
 def test_unmet_is_smooth_in_an_efficiency_factor():
-    """Equal steps in ETA_CONVERSION give nearly equal steps in unmet energy.
-
-    Whole-step counting gives second differences of about 11 Wh on this grid;
-    counting only the shortfall keeps them under 1 Wh.
-    """
+    """Equal steps in ETA_CONVERSION give nearly equal steps in unmet energy."""
     profiles = pvgis_daily_profiles(
         fetch_ghi_series(), fetch_temp_series(),
         params.SIM_START_DAY, params.SIM_N_DAYS)

@@ -1,15 +1,4 @@
-"""One-at-a-time sensitivity of the persistence verdict to model premises.
-
-Asks whether the converter's efficiency moves the verdict by as much as the
-uncertainty in the other premises. Uncertainty axes (mismatch and wiring,
-camber, NOCT, tracking and conversion efficiency, battery capacity) are
-unmeasured quantities with error bars. Decision axes (the flight load) are
-choices, and are tabulated separately.
-
-Metric: unmet load energy over the window [Wh], i.e. what the battery could
-not supply while at its floor. Sustainable harvest power [W] is printed
-alongside for comparison with the load.
-"""
+"""One-at-a-time sensitivity of the persistence verdict to model premises."""
 
 from __future__ import annotations
 
@@ -22,11 +11,7 @@ from src.utils.pvgis import fetch_ghi_series, fetch_temp_series
 
 @contextmanager
 def _overridden(**overrides):
-    """Temporarily replace module-level parameters, then restore them.
-
-    Since the generation closures read params at call time, one set of
-    profiles serves every case.
-    """
+    """Temporarily replace module-level parameters, then restore them."""
     previous = {k: getattr(params, k) for k in overrides}
     try:
         for key, value in overrides.items():
@@ -151,10 +136,7 @@ def main() -> None:
         pp = span * 100 if span < 1 else span
         print(f"{label:<18}{pp:>9.1f}{swing / pp:>12.1f}")
 
-    print("\nThe ranking above is only as meaningful as the bands feeding it,\n"
-          "and every band here is an engineering judgement. What the sweep does\n"
-          "establish is the gap between the two classes: the largest single\n"
-          "uncertainty is a fraction of the load decision.")
+    print("\nBands are engineering judgements (report, section 3.6).")
 
 
 if __name__ == "__main__":

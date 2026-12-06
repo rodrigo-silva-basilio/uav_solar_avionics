@@ -1,13 +1,4 @@
-"""Sweep the persistence verdict over start day and over year.
-
-The baseline is one 7-day window (day 258) of one year (2020), and its verdict
-is decided by three overcast days. Start day is a choice of when to fly. Year
-is the weather, and the year-to-year spread is the nearest thing available to
-a confidence interval on the verdict.
-
-Day indices are zero-based offsets into the hourly series. In a leap year a
-given index falls one calendar day earlier than in a common year.
-"""
+"""Sweep the persistence verdict over start day and over year."""
 
 from __future__ import annotations
 
@@ -33,9 +24,7 @@ def _overridden(**overrides):
             setattr(params, key, value)
 
 
-# ETA_CAMBER at the mission window, per year, from camber_factor. It follows
-# the diffuse fraction (26 % in 2016, 56 % in 2020), and the 2020 value would
-# understate the loss in the clear years.
+# ETA_CAMBER at the mission window, per year, from camber_factor.
 ETA_CAMBER_BY_YEAR = {
     2016: 0.9291,
     2017: 0.9345,
@@ -45,10 +34,8 @@ ETA_CAMBER_BY_YEAR = {
 }
 
 
-# Camber factor at the two ends of the section uncertainty (2 % and 8 %
-# camber, x/c 0.07 to 0.93), each under that year's beam/diffuse split. From
-# the camber_tracking generator, whose 5 % case reproduces ETA_CAMBER_BY_YEAR
-# to 1e-4. Kept per year so that the weather is not counted twice.
+# Camber factor at the two ends of the section uncertainty (2 % and 8 % camber,
+# x/c 0.07 to 0.93), each under that year's beam/diffuse split.
 ETA_CAMBER_SECTION_2PCT = {
     2016: 0.9584, 2017: 0.9620, 2018: 0.9588, 2019: 0.9769, 2020: 0.9771,
 }
@@ -58,11 +45,7 @@ ETA_CAMBER_SECTION_8PCT = {
 
 
 def eta_camber_for(year: int, start_day: int, n_days: int) -> float:
-    """Chordwise camber factor for one window of one year.
-
-    Since sun elevation and diffuse fraction move with the season, the
-    factor depends on the start day too. ETA_CAMBER_BY_YEAR is this at day 258.
-    """
+    """Chordwise camber factor for one window of one year."""
     import os
     from src.analysis import camber_factor
     path = os.path.join(
@@ -74,10 +57,7 @@ def eta_camber_for(year: int, start_day: int, n_days: int) -> float:
 
 
 def fetch_year(year: int) -> tuple[list[float], list[float]]:
-    """Hourly GHI and air temperature for one calendar year.
-
-    The PVGIS cache is keyed by year. Overriding the parameters selects it.
-    """
+    """Hourly GHI and air temperature for one calendar year."""
     with _overridden(PVGIS_START_YEAR=year, PVGIS_END_YEAR=year):
         return fetch_ghi_series(), fetch_temp_series()
 
@@ -151,9 +131,7 @@ def main() -> None:
         with _overridden(ETA_CAMBER=eta_camber_for(
                 params.PVGIS_START_YEAR, d, n)):
             day_rows.append((f"day {d}", run_window(ghi, temp, d, n)))
-    # With one year only, season and weather are mixed. The drop from 62.2 W
-    # at day 243 to 36.8 W at day 258 is mostly that week's weather and only
-    # partly the fortnight of declination.
+    # With one year only, season and weather are mixed.
     _print_table(f"START DAY (a decision), year {params.PVGIS_START_YEAR} "
                  f"only -- season and weather not separated",
                  day_rows)
@@ -180,10 +158,7 @@ def main() -> None:
         print("\nspread across years:")
         _spread(year_rows, "unmet_wh")
         _spread(year_rows, "sustainable_w")
-        print("\nThe year spread is the closest thing this study has to a\n"
-              "confidence interval on the verdict: same aircraft, same window,\n"
-              "different weather. A baseline drawn from one year carries that\n"
-              "spread whether or not it is reported.")
+        print("\nSame aircraft and window, five years of weather.")
 
 
 if __name__ == "__main__":

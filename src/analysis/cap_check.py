@@ -1,17 +1,4 @@
-"""Effect of a harvest power cap on persistence.
-
-Wraps each generation function in min(P, P_cap) and compares the v1
-persistence run with and without the cap, using the same integrator, battery
-model and SoC floor. The cap limits harvest only. The load can still exceed
-P_cap from the battery, and a cap shows up through the SoC floor.
-
-P_cap is in watts at the node returned by the generation function, i.e. array
-output after the MPPT stage, where harvest enters the SoC balance.
-
-Level 1 is the inductor thermal envelope calculated from datasheet figures
-(inductor_envelope). Level 1.5 adds a measured thermal resistance. Only the
-latter is used for a verdict in the report.
-"""
+"""Effect of a harvest power cap on persistence."""
 
 from __future__ import annotations
 
@@ -31,7 +18,6 @@ def cap_generation(gen_fn: GenerationFn, p_cap: float) -> GenerationFn:
 
 
 def _harvested_wh(run: dict) -> float:
-    """Total harvested energy over the run, summed across day results."""
     return sum(d["generated_wh"] for d in run["per_day"])
 
 
@@ -48,12 +34,7 @@ def run_cap_check(
     p_cap: float,
     initial_soc: float | None = None,
 ) -> dict:
-    """Run the v1 model without and with the cap and return the differences.
-
-    Differential because the baseline already reaches the SoC floor, and a
-    pass/fail reading of the capped run alone says nothing. Both runs start
-    from the same initial_soc (MAX_SOC by default).
-    """
+    """Run the v1 model without and with the cap and return the differences."""
     base = simulate_persistence(profiles, initial_soc)
     capped_profiles = [cap_generation(f, p_cap) for f in profiles]
     capped = simulate_persistence(capped_profiles, initial_soc)
@@ -102,27 +83,7 @@ def interpret_branch(
     margin_eps: float = 0.005,
     unmet_bite_rel: float = 0.05,
 ) -> dict:
-    """Classify the effect of the cap, with a guard for a failing baseline.
-
-    Parameters
-    ----------
-    harvest_bite_rel
-        Fraction of harvest curtailed above which the cap counts as engaging.
-    margin_eps
-        Drop in the minimum SoC margin (fraction; 0.005 is 0.5 points) beyond
-        which the cap counts as constraining persistence.
-    unmet_bite_rel
-        Relative growth in unmet energy above which the cap counts as
-        constraining persistence, when the baseline has unmet energy.
-
-    Notes
-    -----
-    If the baseline does not persist, there is nothing for the cap to degrade
-    and the minimum SoC margin is pinned at the floor. No verdict is forced in
-    that case, and the harvest curtailed is reported instead. Otherwise the
-    thresholds are on magnitude, so that a single integration step at the
-    floor does not flip the result.
-    """
+    """Classify the effect of the cap, with a guard for a failing baseline."""
     h = res["harvested_wh"]
     bites_harvest = abs(h["rel_delta"]) > harvest_bite_rel
 
@@ -136,9 +97,9 @@ def interpret_branch(
             "unmet_delta_wh": res["unmet_wh"]["delta"],
             "note": (
                 "The minimum SoC margin is saturated at the floor and does not "
-                "discriminate. The honest measure of the cap cost is the "
-                "harvested energy curtailed, not the in-window unmet-energy "
-                "delta, which underestimates it over a short window."
+                "discriminate. Use the curtailed harvest as the cap cost. The "
+                "in-window unmet-energy delta underestimates it over a short "
+                "window."
             ),
         }
 
@@ -215,6 +176,4 @@ def print_cap_check(
         print(f"VERDICT: {v['branch']}")
 
     print()
-    print("NOTE: the provisional Level 1 figure is internal guidance, not a "
-          "reportable verdict. The report uses the characterised Level 1.5 "
-          "figure.")
+    print("Note: Level 1 is provisional. The report uses the Level 1.5 figure.")
