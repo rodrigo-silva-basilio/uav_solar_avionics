@@ -21,11 +21,8 @@ static float clampf(float x, float lo, float hi)
 notch_coeffs_t control_notch_coeffs(float f0_hz, float zeta_z, float zeta_p,
                                     float ts_s)
 {
-    /* Prewarp so the null lands on f0 rather than where the bilinear map
-     * happens to put it. At this sample rate the warping is about 4 per cent,
-     * which would place the null near 1080 Hz. The notch is roughly
-     * 2 * zeta_z * f0 wide, so about 21 Hz: a 40 Hz error misses it entirely
-     * and leaves a biquad that costs cycles and attenuates nothing. */
+    /* Prewarped bilinear transform. Without prewarping the null lands at
+     * 1005 Hz instead of 1040 Hz, outside a notch only ~21 Hz wide. */
     const float w0 = (2.0f / ts_s) * tanf(PI_F * f0_hz * ts_s);
     const float k  = 2.0f / ts_s;
 
@@ -46,8 +43,8 @@ notch_coeffs_t control_notch_coeffs(float f0_hz, float zeta_z, float zeta_p,
     return c;
 }
 
-/** Direct form II transposed. Poles sit at radius 0.88 and zeros at 0.99,
- *  both far enough inside the unit circle for single precision. */
+/* Direct form II transposed. With poles at radius 0.88 and zeros at 0.99,
+ * single precision is enough. */
 static float notch_apply(control_state_t *s, float x)
 {
     const float y = g_notch.b0 * x + s->notch_x1;
@@ -64,9 +61,6 @@ void control_init(control_state_t *s)
         g_notch_ready = true;
     }
 
-    /* Zero, not an estimate of the operating point. The cold start is a
-     * tested case rather than an edge case, so it begins the same way every
-     * time and the HITL result means something. */
     s->integ_cv = 0.0f;
     s->integ_cc = 0.0f;
     s->notch_x1 = 0.0f;
@@ -79,51 +73,38 @@ void control_init(control_state_t *s)
 float control_step(control_state_t *s, const hal_meas_t *m,
                    float v_pv_ref, float i_limit)
 {
-    /* The plant gain is negative: more duty draws more current from the array
-     * and pulls its voltage down. So the error is formed as measured minus
-     * reference, and the integrator adds rather than subtracts. Reversing
-     * this sends the operating point to open circuit within milliseconds and
-     * presents exactly like a hardware fault, which is why it is the first
-     * thing to check if bring-up goes wrong. */
+    /* Since the plant gain is negative (more duty pulls v_pv down), the
+     * error is measured minus reference. With the sign the other way round the
+     * operating point runs to Voc within milliseconds. */
     const float e_v = m->v_pv - v_pv_ref;
     s->integ_cv += KI_CV_PER_CYCLE * e_v;
 
-    /* Notch in series with the integrator, matching the loop the margins were
-     * computed for: L(s) = -KI/s * P(s) * N(s) * sensor(s) * exp(-s*Td). */
+    /* Notch in series with the integrator, as in the loop model:
+     * L(s) = -KI/s * P(s) * N(s) * H(s) * exp(-s*Td). */
     const float d_cv = notch_apply(s, s->integ_cv);
 
     const float e_i = i_limit - m->i_out;
     s->integ_cc += KI_CC_PER_CYCLE * e_i;
     const float d_cc = s->integ_cc;
 
-    /* Whichever loop asks for less duty wins. */
     float d = d_cv < d_cc ? d_cv : d_cc;
     s->cc_active = (d_cc <= d_cv);
 
-    /* Below V_bus/V_pv the inductor current reverses. The shunt amplifiers
-     * have their reference at ground, so a reversed current reads as zero and
-     * the firmware goes blind to a condition it needs to see. At the nominal
-     * operating point the ratio is 24/48 and the duty sits near 0.51, so this
-     * limit is roughly one point away from normal running and binds routinely
-     * at low irradiance. It is computed live because it moves with both
-     * measurements. */
+    /* Below V_bus/V_pv the inductor current reverses, and the current sense
+     * amplifiers cannot see a negative current. */
     s->d_min = clampf(m->v_pv > 1.0f ? m->v_bus / m->v_pv + D_MIN_MARGIN : 0.0f,
                       0.0f, D_MAX);
     d = clampf(d, s->d_min, D_MAX);
 
-    /* Cap the integrators just above what was applied, rather than back
-     * calculating. Bumpless reconstruction makes the two loops alternate
-     * every cycle so neither accumulates, and the cold start then stalls
-     * short of the maximum power point. Both are capped against d, which
-     * covers windup against the lower limit as well as the upper one; the
-     * lower is the easier of the two to overlook. */
+    /* Anti-windup by clamping. Back-calculation made the two loops take
+     * turns every cycle and the cold start stalled. The ceiling keeps the
+     * losing integrator just above the applied duty. The floor stops an
+     * integrator held off by d_min (reference above Voc, or the limit
+     * derated to zero) from winding down without bound. It does not bind on
+     * a cold start, where both integrators start at zero and rise. */
     const float ceiling = d + AW_MARGIN;
-    if (s->integ_cv > ceiling) {
-        s->integ_cv = ceiling;
-    }
-    if (s->integ_cc > ceiling) {
-        s->integ_cc = ceiling;
-    }
+    s->integ_cv = clampf(s->integ_cv, 0.0f, ceiling);
+    s->integ_cc = clampf(s->integ_cc, 0.0f, ceiling);
 
     s->duty = d;
     return d;
