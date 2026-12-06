@@ -1,50 +1,15 @@
-"""Small-signal model of the PDU v1 CV control loop.
-
-Closes the last open quantitative item of the control column: the series
-resistance of the inductor branch, R_L, which had been left pending on the
-Wuerth WE-HCFT datasheet.
-
-The averaged control-to-panel-voltage transfer function of the synchronous
-buck, with the PV array modelled as a small-signal conductance g at the
-operating point, is
-
-              -[d0*V0 + iL0*(L*s + R_L)]
-    P(s) = -----------------------------------------
-           (Y(s) + g)*(L*s + R_L) + d0^2
-
-where Y(s) is the input capacitor bank admittance, d0 = Vbus/V0 is the
-operating duty cycle and iL0 = i_pv/d0 the mean inductor current.
-
-The loop adds a pure integrator, a fixed notch, the panel voltage divider
-pole and one control-cycle of transport delay.
-
-Key results (see main):
-  * R_L is the whole inductor branch, not the winding DCR alone:
-    DCR at 80 C + output shunt + duty-weighted Rds_on + copper = 23.1 mOhm.
-  * Loop gain decreases monotonically above crossover and never returns to
-    0 dB. Worst case margin at the LC resonance is -7.7 dB.
-  * The notch buys 21 dB at the MPP resonance but is insurance, not a
-    requirement: margin without it is already 8.4 dB.
-  * The input damper cuts plant peaking by 23 dB but leaves the loop margin
-    unchanged. Its purpose is source-impedance interaction with the panel
-    cable, not loop stability.
-  * Fixed gain is adequate across the envelope. Settling exceeds the 10 ms
-    P&O period only at low irradiance, where absolute energy is small.
-"""
+"""Small-signal model of the input-voltage (CV) control loop."""
 
 import numpy as np
 from scipy import signal
 
-# --------------------------------------------------------------------------
 # Plant parameters
-# --------------------------------------------------------------------------
 L = 47e-6            # main inductor, Wuerth 7443783533470 [H]
 CIN = 128e-6         # effective input bank: 3 x 39 uF OS-CON + derated MLCC [F]
 VBUS = 24.0          # battery bus voltage [V]
 TD = 100e-6          # one control cycle of transport delay [s]
 
 # Panel voltage divider: 9.52 kOhm Thevenin with C27 = 10 nF.
-# This pole was absent from earlier revisions of the model.
 F_SENSOR = 1.0 / (2 * np.pi * 9520 * 10e-9)   # [Hz]
 
 # Notch filter, fixed at the MPP resonance
@@ -74,9 +39,6 @@ OPERATING_POINTS = [
 OMEGA = 2 * np.pi * np.logspace(0, 5, 400001)
 
 
-# --------------------------------------------------------------------------
-# Transfer functions
-# --------------------------------------------------------------------------
 def bank_admittance(s, rd=DAMPER_RD, cd=0.0):
     """Input capacitor bank admittance, optionally with the RC damper."""
     y = s * CIN
@@ -121,12 +83,8 @@ def loop_gain(w, v0, ipv, g, rl, ki, use_notch=True, use_sensor=True,
     return lg
 
 
-# --------------------------------------------------------------------------
-# Metrics
-# --------------------------------------------------------------------------
 def margins(v0, ipv, g, rl, ki, **kwargs):
-    """Return crossover frequency [Hz], phase margin [deg], the worst
-    loop gain above crossover [dB] and the frequency at which it occurs."""
+    """Crossover [Hz], phase margin [deg] and worst gain above crossover [dB] with its frequency."""
     lg = loop_gain(OMEGA, v0, ipv, g, rl, ki, **kwargs)
     mag = np.abs(lg)
     phase = np.unwrap(np.angle(lg))
@@ -143,11 +101,7 @@ def margins(v0, ipv, g, rl, ki, **kwargs):
 
 
 def loop_gain_at_resonance(v0, ipv, g, rl, ki, **kwargs):
-    """Loop gain [dB] at the LC resonance of the operating point.
-
-    The resonance moves with duty cycle as fn = d0 / (2*pi*sqrt(L*Cin)),
-    which is why a fixed notch can only be centred on one operating point.
-    """
+    """Loop gain [dB] at the LC resonance of the operating point."""
     d0 = VBUS / v0
     fn = d0 / (2 * np.pi * np.sqrt(L * CIN))
     lg = loop_gain(OMEGA, v0, ipv, g, rl, ki, **kwargs)
@@ -166,11 +120,7 @@ def plant_peaking(v0, ipv, g, rl, rd=DAMPER_RD, cd=0.0):
 
 def settling_time(v0, ipv, g, rl, ki, use_notch=True, use_sensor=True,
                   t_max=0.15, n=200000):
-    """Closed-loop 2 % settling time [ms], computed in the time domain.
-
-    The transport delay is omitted here because it is not rational; at the
-    crossover frequencies involved its effect on settling is negligible.
-    """
+    """Closed-loop 2 % settling time [ms], computed in the time domain."""
     d0 = VBUS / v0
     il0 = ipv / d0
     num = np.array([-il0 * L, -(d0 * v0 + il0 * rl)])
@@ -204,7 +154,6 @@ def anchor_integrator_gain(fc_target=100.0):
     return 2 * np.pi * fc_target / dc
 
 
-# --------------------------------------------------------------------------
 def main():
     ki = anchor_integrator_gain()
 

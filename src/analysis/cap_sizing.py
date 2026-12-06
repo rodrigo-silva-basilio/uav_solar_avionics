@@ -1,13 +1,4 @@
-"""Buck capacitor sizing: input bank, output bank, bootstrap.
-
-Sizes the three calculated passives of the power stage from the operating
-point and ripple targets. Everything else on the board (NTC, MCU decoupling,
-sense dividers) is catalogue choice, not calculation, and is not in here.
-
-Input bank note: at D = Vout/Vin = 0.5 the input capacitor RMS current
-I_out*sqrt(D(1-D)) is at its MAXIMUM. 48->24 V puts us exactly there, so the
-input bank is sized by ripple-current rating first and capacitance second.
-"""
+"""Capacitor sizing of the buck, from the early 7.3 A design point."""
 
 from __future__ import annotations
 
@@ -20,7 +11,7 @@ def size(v_in: float, v_out: float, i_out: float, f_sw: float,
          qg_nC: float, dv_boot: float) -> dict:
     d = v_out / v_in
 
-    # --- output bank ---
+    # Output bank
     # Split the output ripple budget: half to the capacitive term, half to ESR.
     dv_cap = dv_out_max / 2
     dv_esr = dv_out_max / 2
@@ -29,12 +20,12 @@ def size(v_in: float, v_out: float, i_out: float, f_sw: float,
     # RMS through the output caps is the triangular inductor ripple.
     i_rms_out = ripple_pp / (2 * math.sqrt(3))
 
-    # --- input bank ---
+    # Input bank
     i_rms_in = i_out * math.sqrt(d * (1 - d))
     c_in = i_out * d * (1 - d) / (f_sw * dv_in_max)
 
-    # --- bootstrap ---
-    # Refresh every cycle; keep the droop under dv_boot while supplying Qg.
+    # Bootstrap
+    # Refresh every cycle, keeping the droop under dv_boot while supplying Qg.
     c_boot = (qg_nC * 1e-9) / dv_boot
 
     return {

@@ -1,16 +1,4 @@
-"""More battery against the mass it costs, run as one simulation.
-
-The arithmetic says filling the 0.57 kg structural margin with cells buys
-143 Wh once and costs 438 Wh over seven days, because P scales as W^1.5 and
-the extra drag is paid every hour. That comparison is not decisive on its
-own: capacity and energy are not the same currency. Extra battery does not
-generate anything, it carries the aircraft through the night, and if the
-binding constraint is the nocturnal crossing rather than the weekly balance
-then 143 Wh arriving when it is needed can be worth more than 438 Wh spread
-thin.
-
-Only running both changes together answers it, which is what this does.
-"""
+"""More battery against the mass it costs, in one simulation."""
 from __future__ import annotations
 
 from config import params

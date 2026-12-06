@@ -1,26 +1,16 @@
-"""Cap-check (state C seam): non-invasive harvest-cap feasibility probe.
+"""Effect of a harvest power cap on persistence.
 
-This module applies a harvest power cap ``P_cap`` [W] to the v1 generation path
-and compares mission persistence WITH versus WITHOUT the cap, reusing the
-existing integrator, battery model, and state-of-charge (SoC) floor logic in
-``simulate_persistence``. The v1 model itself is left unmodified.
+Wraps each generation function in min(P, P_cap) and compares the v1
+persistence run with and without the cap, using the same integrator, battery
+model and SoC floor. The cap limits harvest only. The load can still exceed
+P_cap from the battery, and a cap shows up through the SoC floor.
 
-Physics
-    The cap constrains HARVEST (``p_pv``), not consumption. The load may
-    legitimately exceed ``P_cap`` through battery discharge; persistence, if it
-    fails, fails through the SoC floor. See the physical-column handoff, section
-    "Envelope and enforcement".
+P_cap is in watts at the node returned by the generation function, i.e. array
+output after the MPPT stage, where harvest enters the SoC balance.
 
-Units
-    ``P_cap`` is expressed in WATTS, at the node returned by ``generation_fn``
-    (``power_from_irradiance``: array output through the MPPT stage). This is the
-    node at which harvest enters the SoC balance. Supply the provisional Level 1
-    figure in these units.
-
-Circularity caveat
-    A cap-check run using the provisional Level 1 figure is internal guidance,
-    not a reportable result. The feasibility verdict presented in the report
-    must use the characterised figure (Level 1.5).
+Level 1 is the inductor thermal envelope calculated from datasheet figures
+(inductor_envelope). Level 1.5 adds a measured thermal resistance. Only the
+latter is used for a verdict in the report.
 """
 
 from __future__ import annotations
@@ -32,25 +22,13 @@ from src.model.simulation import simulate_persistence
 GenerationFn = Callable[[float], float]
 
 
-# --------------------------------------------------------------------------- #
-# Seam: the harvest cap
-# --------------------------------------------------------------------------- #
-
 def cap_generation(gen_fn: GenerationFn, p_cap: float) -> GenerationFn:
-    """Wrap a generation function with a harvest cap: ``min(P_MPP(t), P_cap)``.
-
-    The implementation is independent of the cap value; the same seam applies to
-    the provisional Level 1 figure and to the characterised Level 1.5 figure.
-    """
+    """Wrap a generation function with a harvest cap: min(P_MPP(t), P_cap)."""
     def capped(t: float) -> float:
         return min(gen_fn(t), p_cap)
 
     return capped
 
-
-# --------------------------------------------------------------------------- #
-# Differential comparison
-# --------------------------------------------------------------------------- #
 
 def _harvested_wh(run: dict) -> float:
     """Total harvested energy over the run, summed across day results."""
@@ -70,15 +48,11 @@ def run_cap_check(
     p_cap: float,
     initial_soc: float | None = None,
 ) -> dict:
-    """Run the v1 model WITHOUT and WITH the harvest cap; return differential
-    metrics.
+    """Run the v1 model without and with the cap and return the differences.
 
-    The comparison is differential because the v1 baseline already reaches the
-    SoC floor: a binary reading ("does the cap render the mission infeasible?")
-    carries no information once the baseline itself fails. The branch signal
-    resides in the DIFFERENCE between the two runs. Both runs start from the same
-    ``initial_soc`` (the ``simulate_persistence`` default, ``MAX_SOC``), so the
-    comparison is clean.
+    Differential because the baseline already reaches the SoC floor, and a
+    pass/fail reading of the capped run alone says nothing. Both runs start
+    from the same initial_soc (MAX_SOC by default).
     """
     base = simulate_persistence(profiles, initial_soc)
     capped_profiles = [cap_generation(f, p_cap) for f in profiles]
@@ -90,14 +64,13 @@ def run_cap_check(
 
     return {
         "p_cap_w": p_cap,
-        # (1) Does the cap curtail HARVEST? delta < 0 is energy removed at peak.
+        # delta < 0 is energy removed at the peak.
         "harvested_wh": {
             "base": h_base,
             "capped": h_cap,
             "delta": h_cap - h_base,
             "rel_delta": rel,  # fraction of harvest above the cap (dimensionless)
         },
-        # (2) Does the cap constrain PERSISTENCE? This is what decides the mission.
         "min_margin": {
             "base": base["min_margin"],
             "capped": capped["min_margin"],
@@ -123,48 +96,32 @@ def run_cap_check(
     }
 
 
-# --------------------------------------------------------------------------- #
-# Branch interpretation
-# --------------------------------------------------------------------------- #
-
 def interpret_branch(
     res: dict,
     harvest_bite_rel: float = 0.01,
     margin_eps: float = 0.005,
     unmet_bite_rel: float = 0.05,
 ) -> dict:
-    """Classify the feasibility branch, with a guard for a non-persistent
-    baseline.
+    """Classify the effect of the cap, with a guard for a failing baseline.
 
     Parameters
     ----------
     harvest_bite_rel
-        Dimensionless fraction of harvested energy curtailed above which the cap
-        is deemed to "engage". Default 0.01 (cap grazing the midday peak only).
+        Fraction of harvest curtailed above which the cap counts as engaging.
     margin_eps
-        Tolerance on the minimum SoC margin, in the SoC convention of the model
-        (fraction; 0.005 corresponds to 0.5 percentage points). Degradation
-        beyond this is deemed to constrain persistence.
+        Drop in the minimum SoC margin (fraction; 0.005 is 0.5 points) beyond
+        which the cap counts as constraining persistence.
     unmet_bite_rel
-        Relative growth in unmet energy above which the cap is deemed to
-        constrain persistence, used when the baseline already reports unmet
-        energy.
+        Relative growth in unmet energy above which the cap counts as
+        constraining persistence, when the baseline has unmet energy.
 
     Notes
     -----
-    When the baseline does not persist, the branch question ("does the cap
-    degrade an otherwise-viable mission?") is ill-posed: there is no persistence
-    to degrade, and the minimum SoC margin saturates at the floor, losing all
-    discriminating power. In that regime the classifier does not force a binary
-    verdict. It reports the marginal energetic cost of the cap, namely the
-    harvested energy curtailed (equivalently, the worsening of the energy gap),
-    which is the honest measure, and defers the branch decision to a baseline
-    that does persist (an optimised trajectory, or an adjusted load/generation
-    configuration) or to the project-level question.
-
-    The two-level persistent-baseline logic uses MAGNITUDE thresholds rather than
-    sign, so that quantisation-scale changes (a single integration step at the
-    floor) do not trigger a spurious verdict.
+    If the baseline does not persist, there is nothing for the cap to degrade
+    and the minimum SoC margin is pinned at the floor. No verdict is forced in
+    that case, and the harvest curtailed is reported instead. Otherwise the
+    thresholds are on magnitude, so that a single integration step at the
+    floor does not flip the result.
     """
     h = res["harvested_wh"]
     bites_harvest = abs(h["rel_delta"]) > harvest_bite_rel
@@ -214,10 +171,6 @@ def interpret_branch(
         "branch": branch,
     }
 
-
-# --------------------------------------------------------------------------- #
-# Human-readable report
-# --------------------------------------------------------------------------- #
 
 def print_cap_check(
     res: dict,
