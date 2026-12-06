@@ -125,3 +125,7 @@ full list.
 The code is under the MIT License (`LICENSE`). The CMSIS files in
 `firmware/vendor/` keep their own licenses. To cite this work, use
 `CITATION.cff`.
+
+Claude (Anthropic) was used for language review, code checks and
+organization of the repository. The author takes responsibility for all
+content.
