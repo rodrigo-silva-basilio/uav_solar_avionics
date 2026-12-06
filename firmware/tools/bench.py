@@ -2,8 +2,8 @@
 """Drive firmware/bringup/bench.c over SWD, with no UART.
 
 Reads and writes the firmware's g_cmd and g_out structures through OpenOCD
-while the core keeps running. Addresses come from the ELF, so a rebuild
-never leaves a stale address behind.
+while the core keeps running. Addresses come from the ELF and stay valid
+after a rebuild.
 
 Run from firmware/:
 
@@ -78,7 +78,7 @@ def write_field(name, value):
 def status():
     w = read_words(symbol("g_out"), len(OUT_FIELDS))
     d = {}
-    for name, v in zip(OUT_FIELDS, w):
+    for name, v in zip(OUT_FIELDS, w, strict=True):
         d[name] = v - (1 << 32) if (name in SIGNED and v & 0x80000000) else v
     idc = d["idcode"]
     print(f"V_PV {d['v_pv_mv']/1000:7.3f} V  I_PV {d['i_pv_ma']/1000:6.3f} A  "

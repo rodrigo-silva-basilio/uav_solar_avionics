@@ -5,27 +5,26 @@
  * Measures what the HRTIM actually puts on the pins, with no oscilloscope:
  * a jumper feeds each output back into a 32-bit timer clocked at 170 MHz,
  * whose input captures timestamp the edges. One capture tick is 5.88 ns,
- * the same as one dead-time step, so the dead time should read 17 ticks
- * and the switching period 1700.
+ * the same as one dead-time step. The dead time should therefore read 17
+ * ticks and the switching period 1700.
  *
  * Wiring (Arduino header names on the Nucleo):
  *   PA8 (D7, CHA1, PWM_H) -> PA0 (A0, TIM5_CH1)
  *   PA9 (D8, CHA2, PWM_L) -> PA1 (A1, TIM5_CH2)
  *
  * Results go to the ST-LINK virtual COM port (LPUART1, PA2/PA3, 115200 8N1)
- * and repeat every two seconds, so a terminal opened late still sees them.
+ * and repeat every two seconds for a terminal opened late.
  *
  * What this proves: the registers produce the intended period, duty and
  * dead time at the MCU pins, the preload path applies a new duty, disable
  * forces both pins low, and the bootstrap precharge switches the low side
  * only. What it cannot prove: absolute frequency (HRTIM and capture timer
- * share one clock, so a 1 % HSI error cancels), and the dead time at the
+ * share one clock and a 1 % HSI error cancels), and the dead time at the
  * gates, which adds the UCC27211 propagation mismatch and is measured on the
  * board at the GATE_L windows.
  *
- * The expected values are written as literals from the guide, not derived
- * from the HAL constants, so that the check is independent of the code it
- * checks.
+ * The expected values are literals, not the HAL constants, so that the
+ * check does not depend on the code it checks.
  *
  * Nucleo only. Never linked into the board build.
  */

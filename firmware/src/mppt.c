@@ -1,6 +1,6 @@
 /**
  * @file mppt.c
- * @brief Perturb and observe.
+ * @brief Perturb and observe, with a periodic global sweep.
  */
 #include "mppt.h"
 
@@ -15,8 +15,7 @@ void mppt_init(mppt_state_t *s, float v_start)
 {
     s->v_ref = clampf(v_start, V_REF_MIN_V, V_REF_MAX_V);
     s->p_prev = 0.0f;
-    /* Downwards first. From open circuit that is the only useful direction,
-     * and from anywhere else one wasted step costs ten milliseconds. */
+    /* Start downwards: from open circuit it is the only useful direction. */
     s->direction = -1.0f;
     s->primed = false;
 
@@ -39,36 +38,28 @@ bool mppt_sweeping(const mppt_state_t *s)
 
 float mppt_step(mppt_state_t *s, float p_now)
 {
-    /* A requested sweep walks from the top of the range to the bottom,
-     * samples every point, and hands the best one to perturb and observe.
-     * It exists because P&O climbs the hill it starts on: HITL case (c)
-     * settles on a 62.5 W peak at 51.0 V while a 186.9 W one sits at
-     * 31.9 V, above the clamp, reachable, and never visited.
+    /* Global sweep: walk the reference from V_REF_MAX_V down to V_REF_MIN_V,
+     * keep the best point, and restart P&O there. Needed under partial
+     * shading, where P&O stays on the hill it starts on (HITL case (c):
+     * 62.5 W at 51.0 V while a 186.9 W peak sits at 31.9 V).
      *
-     * The sweep is blind for its 1.32 s, so irradiance moving during it can
-     * favour a point for the wrong reason. That is accepted and declared
-     * rather than detected, because the only signal available for detecting
-     * it is the power, which is what is moving. The bias is asymmetric and
-     * benign: falling irradiance flatters the high-voltage points, which is
-     * the hill the tracker would have been on regardless, and every swept
-     * point is a legal reference, so a corrupted sweep degrades to the
-     * behaviour without one. */
+     * Irradiance changing during the 1.33 s sweep can bias the choice. This
+     * is accepted because every swept point is a valid reference, and a bad
+     * sweep is no worse than not sweeping. */
     if (s->sweep_pending && !s->sweeping) {
         s->sweep_pending = false;
         s->sweeping = true;
         s->v_ref = V_REF_MAX_V;
         s->best_v = V_REF_MAX_V;
-        s->best_p = -1.0f;   /* so the first point wins even at zero power */
+        s->best_p = -1.0f;   /* first point wins even at zero power */
         s->dwell = MPPT_SWEEP_DWELL;
         return s->v_ref;
     }
 
     if (s->sweeping) {
-        /* Sample only on the last period at each point. The earlier ones are
-         * the voltage loop settling, and recording them would put the shape
-         * of the curve at the mercy of the step response. Counting down to
-         * one rather than to zero keeps the unsigned from wrapping should
-         * MPPT_SWEEP_DWELL ever be set to zero. */
+        /* Sample only on the last period at each point. The earlier ones
+         * are the voltage loop settling. Counting down to one keeps the
+         * counter from wrapping if MPPT_SWEEP_DWELL is ever zero. */
         if (s->dwell > 1u) {
             s->dwell--;
             return s->v_ref;
@@ -77,11 +68,9 @@ float mppt_step(mppt_state_t *s, float p_now)
             s->best_p = p_now;
             s->best_v = s->v_ref;
         }
-        /* Terminate on the value rather than on arithmetic done ahead of the
-         * step, so the floor is always sampled whatever the step size. */
         if (s->v_ref <= V_REF_MIN_V) {
-            /* mppt_init clears primed, so the first comparison after the
-             * jump is not made against a power measured on another hill. */
+            /* mppt_init clears primed. The first P&O comparison is then not
+             * made against a power measured on another hill. */
             float best = s->best_v;
             s->sweeping = false;
             mppt_init(s, best);
@@ -93,28 +82,19 @@ float mppt_step(mppt_state_t *s, float p_now)
         return s->v_ref;
     }
 
-    /* The first call has nothing to compare against. Recording power without
-     * moving costs one period and avoids a step taken on no evidence. */
+    /* Nothing to compare against on the first call. */
     if (!s->primed) {
         s->p_prev = p_now;
         s->primed = true;
         return s->v_ref;
     }
 
-    /* Keep going while power improves, reverse when it does not. Equality
-     * reverses too: on a flat curve the reference then dithers around the
-     * maximum rather than drifting off it.
+    /* Keep going while power rises, reverse otherwise. A tie also reverses,
+     * which makes the reference dither around a flat maximum.
      *
-     * Except where there is no power at all. Near the peak a tie means the
-     * maximum is here; with the array delivering nothing it means the
-     * comparison carries no information, and reversing on it makes the
-     * reference alternate between two points instead of walking. That is a
-     * trap at open circuit, where the lower duty limit holds d*V_pv at V_bus
-     * and no current flows: the HITL held it for 5131 frames, and the frame
-     * it escaped on moved from 6054 to 2727 for a 0.1 % change in
-     * irradiance, which is rounding rather than physics. Keeping the
-     * direction lets the walk downwards that mppt_init intends actually
-     * happen. */
+     * The exception is when neither reading is above P_ZERO_W. At open
+     * circuit both powers are zero, and reversing on that tie makes the
+     * reference oscillate between two points instead of walking down. */
     if (p_now > P_ZERO_W || s->p_prev > P_ZERO_W) {
         if (p_now <= s->p_prev) {
             s->direction = -s->direction;

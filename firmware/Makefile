@@ -1,6 +1,5 @@
-# Host builds only. The board target belongs to the STM32 toolchain and is
-# not here yet; everything below compiles for the PC, which is what the HITL
-# and the unit tests need.
+# Host builds only. The board target is in Makefile.board. Everything below
+# compiles for the PC, for the HITL and the unit tests.
 #
 #   make          build the HITL binary
 #   make test     run every C test
@@ -26,8 +25,8 @@ $(HITL_BIN): $(HITL_SRC) $(wildcard include/*.h)
 	$(CC) $(CFLAGS) $(HITL_SRC) $(LDLIBS) -o $@
 	@echo "built $@"
 
-# Each test links exactly one module, so a test that passes cannot be leaning
-# on something it does not name.
+# Each test links exactly one module, so that a passing test cannot depend
+# on code it does not name.
 $(addprefix test-,$(TESTS)): test-%: test/test_%.c src/%.c $(wildcard include/*.h)
 	@$(CC) $(CFLAGS) test/test_$*.c src/$*.c $(LDLIBS) -o /tmp/t_$*
 	@/tmp/t_$*

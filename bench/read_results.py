@@ -1,23 +1,18 @@
-"""Program, run and read the benchmark in a single OpenOCD session.
+"""Program, run and read the control_step benchmark in one OpenOCD session.
 
-Everything here is one session on purpose. Flashing in one and reconnecting
-in another means attaching to a target already running, which the ST-LINK/V3
-in hla_swd mode cannot reset on its own: the attempt fails with "init mode
-failed" and looks exactly like a bricked part.
+One session because reconnecting to a running target through the ST-LINK/V3
+in hla_swd mode fails with "init mode failed", which looks like a bricked
+part.
 
-Three OpenOCD details that each cost an evening:
-
-  reset_config srst_only srst_nogate connect_assert_srst is what makes the
-  connection reliable. The Nucleo wires NRST to the ST-LINK but OpenOCD's
-  default for this target is reset_config none, so it never uses it.
-  srst_nogate declares that reset does not cut debug access, which is the
-  part that lets the core be caught before it runs.
-
-  mdw writes to a channel subprocess capture does not see. Values come back
-  through mrw and echo instead.
-
-  target/stm32g4x.cfg raises the adapter speed during examine, so the speed
-  has to be set again afterwards rather than only before init.
+OpenOCD notes:
+  - reset_config srst_only srst_nogate connect_assert_srst: the Nucleo wires
+    NRST to the ST-LINK, but the target default is reset_config none.
+    srst_nogate keeps debug access during reset so that the core can be
+    caught before it runs.
+  - mdw output does not reach the captured stdout. Values are read with mrw
+    and echo instead.
+  - target/stm32g4x.cfg raises the adapter speed during examine, and the
+    speed is set again afterwards.
 
     python3 read_results.py bench_hard.elf
 """
@@ -71,15 +66,13 @@ def program_run_read(elf: Path, addrs: dict[str, int]) -> dict[str, int]:
         f"program {elf} verify; "
         f"adapter speed {ADAPTER_KHZ}; "
         "reset halt; "
-        # OpenOCD polls the target in the background while it waits, and
-        # that poll fails across the switch to 170 MHz: the session then
-        # spends a minute retrying with "jtag status contains invalid mode
-        # value" and never reaches the halt. Nothing needs watching while
-        # the benchmark runs, so the polling is simply turned off.
+        # Background polling fails across the switch to 170 MHz ("jtag
+        # status contains invalid mode value") and the halt never comes.
+        # Polling is therefore off while the benchmark runs.
         "poll off; "
         "resume; "
-        # The startup delay is about two seconds; the measurement itself is
-        # microseconds. Four seconds covers both with room to spare.
+        # About two seconds of startup delay. The measurement itself takes
+        # microseconds.
         "sleep 4000; "
         "poll on; "
         "halt; "
@@ -111,16 +104,14 @@ def main() -> int:
     if v["g_magic"] != 0xB0000000:
         raise SystemExit(
             f"the benchmark did not finish. Last stage reached: {stage}"
-            f" ({STAGES.get(stage, 'unknown')}). The stage says which wait"
-            " loop it is sitting in, so this does not need guessing.")
+            f" ({STAGES.get(stage, 'unknown')}).")
 
     worst = v["g_cycles_max"]
     print(f"\n  build            {elf.name}")
     print(f"  stage            {stage} ({STAGES.get(stage, 'unknown')})")
     print(f"  FPU access bits  {v['g_fpu_enabled']:#x}"
           f"  {'(full)' if v['g_fpu_enabled'] == 0xF else '(NOT ENABLED)'}")
-    # Written by bench.c once the switch completes, not measured: it
-    # confirms the code reached that point, not the frequency.
+    # Written by bench.c after the clock switch, not measured.
     print(f"  SYSCLK set to    {v['g_sysclk_hz'] / 1e6:.0f} MHz")
     print(f"  measurement cost {v['g_overhead']} cycles, subtracted")
     print()
@@ -133,11 +124,9 @@ def main() -> int:
           f"({worst} of {BUDGET_CYCLES} cycles)")
     print()
 
-    # The measurement covers control_step alone. The interrupt around it adds
-    # entry and exit, register save and restore, the ADC read and the timer
-    # write. Those are hundreds of cycles, not thousands, so a control_step
-    # under a tenth of the period settles the question and one over a third
-    # does not.
+    # Only control_step is measured. Interrupt entry and exit, the ADC read
+    # and the timer write add hundreds of cycles. Under a tenth of the period
+    # is therefore conclusive, and over a third is not.
     frac = worst / BUDGET_CYCLES
     if frac < 0.10:
         print("  -> Settled. control_step is under a tenth of the period, so")

@@ -1,6 +1,6 @@
-# Two builds of the same code. The comparison is the point: if hard and soft
-# float come out similar, the FPU is not being used and the hard-float number
-# is not what it claims to be.
+# Two builds of the same code, for comparison. If hard and soft float come
+# out similar, the FPU is not being used and the hard-float number is not
+# what it claims to be.
 #
 #   make            both builds
 #   make run-hard   program, run and read the hard-float result
@@ -8,8 +8,9 @@
 #   make erase      recovery
 #
 # Programming and reading happen in one OpenOCD session, inside
-# read_results.py. Splitting them means reconnecting to a target already
-# running at 170 MHz, which the ST-LINK/V3 cannot reset in hla_swd mode.
+# read_results.py. Splitting them would mean reconnecting to a target
+# already running at 170 MHz, which the ST-LINK/V3 cannot reset in hla_swd
+# mode.
 
 CC      := arm-none-eabi-gcc
 SZ      := arm-none-eabi-size
