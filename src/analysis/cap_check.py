@@ -31,7 +31,6 @@ def cap_generation(gen_fn: GenerationFn, p_cap: float) -> GenerationFn:
 
 
 def _harvested_wh(run: dict) -> float:
-    """Total harvested energy over the run, summed across day results."""
     return sum(d["generated_wh"] for d in run["per_day"])
 
 
@@ -136,9 +135,9 @@ def interpret_branch(
             "unmet_delta_wh": res["unmet_wh"]["delta"],
             "note": (
                 "The minimum SoC margin is saturated at the floor and does not "
-                "discriminate. The honest measure of the cap cost is the "
-                "harvested energy curtailed, not the in-window unmet-energy "
-                "delta, which underestimates it over a short window."
+                "discriminate. Use the curtailed harvest as the cap cost. The "
+                "in-window unmet-energy delta underestimates it over a short "
+                "window."
             ),
         }
 
@@ -215,6 +214,4 @@ def print_cap_check(
         print(f"VERDICT: {v['branch']}")
 
     print()
-    print("NOTE: the provisional Level 1 figure is internal guidance, not a "
-          "reportable verdict. The report uses the characterised Level 1.5 "
-          "figure.")
+    print("Note: Level 1 is provisional. The report uses the Level 1.5 figure.")

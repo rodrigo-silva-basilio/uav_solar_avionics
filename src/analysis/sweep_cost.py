@@ -4,8 +4,8 @@ Scaling the harvest by the 0.22 % duty cycle is wrong twice: harvest is not
 uniform in time, and the array keeps delivering while the ramp runs. The cost
 is the area between the ramp and the power the tracker would have held at the
 P&O settle point. The global peak is not used, since the sweep's benefit is
-counted in camber_tracking and the HITL shading cases. Where the ramp crosses a taller
-hill, the surplus is subtracted.
+counted in camber_tracking and the HITL shading cases. Where the ramp crosses
+a taller hill, the surplus is subtracted.
 
 Duration, from mppt_step: one arming period, then MPPT_SWEEP_DWELL periods at
 each of the 33 points from V_REF_MAX_V to V_REF_MIN_V, giving 1 + 33 x 4 =

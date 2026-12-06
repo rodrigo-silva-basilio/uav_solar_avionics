@@ -36,7 +36,7 @@ V_BYPASS = 0.4       # [V]  Schottky bypass diode forward drop
 
 N_CELLS = 84         # cells in series
 N_PANELS = 3         # wing is built from three spanwise panels
-DIHEDRAL_DEG = 7.0   # outer panels only; centre panel is flat
+DIHEDRAL_DEG = 7.0   # outer panels only, the centre panel is flat
 
 
 def _fit_diode_model() -> tuple[float, float]:

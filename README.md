@@ -105,8 +105,8 @@ wing exists.
 The board has been assembled and brought up. Efficiency, thermal and
 closed-loop tests need a load and instruments that were not available.
 Therefore, the conversion efficiency of 0.97 remains a design estimate, and
-the tracking efficiency comes from simulation. Chapter 8 of the report gives the test
-protocol with its predicted values.
+the tracking efficiency comes from simulation. Chapter 8 of the report gives
+the test protocol with its predicted values.
 
 All weather data are from one site, over five years.
 

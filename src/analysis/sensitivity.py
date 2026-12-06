@@ -151,10 +151,7 @@ def main() -> None:
         pp = span * 100 if span < 1 else span
         print(f"{label:<18}{pp:>9.1f}{swing / pp:>12.1f}")
 
-    print("\nThe ranking above is only as meaningful as the bands feeding it,\n"
-          "and every band here is an engineering judgement. What the sweep does\n"
-          "establish is the gap between the two classes: the largest single\n"
-          "uncertainty is a fraction of the load decision.")
+    print("\nBands are engineering judgements (report, section 3.6).")
 
 
 if __name__ == "__main__":

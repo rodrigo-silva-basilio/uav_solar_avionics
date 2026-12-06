@@ -7,7 +7,6 @@ venv/
 logs/
 bench/*.elf
 firmware/build/
-docs/
 
 # LaTeX build output; the released PDF is report/uav_pdu_report.pdf
 report/*.aux
@@ -26,3 +25,4 @@ report/main.pdf
 report/relatorio_v*.pdf
 relatorio_pt.zip
 report_pt/
+report/figures/*_pt.py

@@ -180,10 +180,7 @@ def main() -> None:
         print("\nspread across years:")
         _spread(year_rows, "unmet_wh")
         _spread(year_rows, "sustainable_w")
-        print("\nThe year spread is the closest thing this study has to a\n"
-              "confidence interval on the verdict: same aircraft, same window,\n"
-              "different weather. A baseline drawn from one year carries that\n"
-              "spread whether or not it is reported.")
+        print("\nSame aircraft and window, five years of weather.")
 
 
 if __name__ == "__main__":

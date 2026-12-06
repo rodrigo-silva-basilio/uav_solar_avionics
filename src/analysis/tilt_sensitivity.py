@@ -1,8 +1,8 @@
 """Persistence against a fixed tilt of the array.
 
 Separates the part of the deficit that comes from capture geometry (a
-horizontal array) from the part due to the mission itself. PVGIS is fetched at each tilt and
-the v1 persistence simulation is run on it.
+horizontal array) from the part due to the mission itself. PVGIS is fetched
+at each tilt and the v1 persistence simulation is run on it.
 
 PVGIS returns Gb(i), Gd(i) and Gr(i) already transposed to the requested plane
 (pvlib: poa_direct, poa_sky_diffuse, poa_ground_diffuse). Their sum is the

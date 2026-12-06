@@ -47,8 +47,8 @@ def test_floor_entry_charges_only_the_shortfall():
 def test_unmet_is_smooth_in_an_efficiency_factor():
     """Equal steps in ETA_CONVERSION give nearly equal steps in unmet energy.
 
-    Whole-step counting gives second differences of about 11 Wh on this grid;
-    counting only the shortfall keeps them under 1 Wh.
+    Whole-step counting gives second differences of about 11 Wh on this grid.
+    Counting only the shortfall keeps them under 1 Wh.
     """
     profiles = pvgis_daily_profiles(
         fetch_ghi_series(), fetch_temp_series(),
